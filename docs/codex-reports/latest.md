@@ -1,37 +1,39 @@
 # Codex work report
 
-- Step: mvp4.4-sheets-response-verification
-- Work time (KST): 2026-11-29T13:20:38.267+09:00
+- Step: mvp4.7-tally-sheet-schema-compatibility
+- Work time (KST): 2026-11-29T14:14:04.352+09:00
 - Branch: feature/staff-attendance-desktop
-- Implementation commit: 73474d4f2239d0b0e63a91ffa6e44d941b5bcbd8
+- Implementation commit: 3f2072661b9f8d2488a966105937eac0a988aabf
 - Implementation push: pushed
-- History: history/20261129T132038267-mvp4.4-sheets-response-verification-73474d4f2239.md
+- History: history/20261129T141404352-mvp4.7-tally-sheet-schema-compatibility-3f2072661b9f.md
 
 ## Changed files
 
 - docs/tally-admission-field-mapping.md
 - docs/tally-sheets-intake-contract.md
-- guardian-auth-server/tally-admission-sheets.test.js
-- guardian-auth-server/tally-editor-settings.contract.js
+- guardian-auth-server/tally-admission-schemas.js
+- guardian-auth-server/tally-admission-schemas.test.js
+- package.json
 
 ## Tests
 
 | Command | Status | Passed | Failed | Not run |
 | --- | --- | ---: | ---: | ---: |
+| node --test guardian-auth-server/tally-admission-schemas.test.js | executed | 9 | 0 | 0 |
 | node --test guardian-auth-server/tally-admission-sheets.test.js | executed | 25 | 0 | 0 |
 | npm.cmd run check | executed | 1 | 0 | 0 |
-| npm.cmd run test:ci | executed | 223 | 0 | 0 |
-| node --check contract and test modules | executed | 2 | 0 | 0 |
-| Google Sheets metadata and bounded range reads | executed | 1 | 0 | 0 |
+| npm.cmd run test:ci | executed | 232 | 0 | 0 |
+| node --check schema module and tests | executed | 2 | 0 | 0 |
+| Read-only header comparison | executed | 1 | 0 | 0 |
 
-- Totals: passed 252, failed 0, not run 0
+- Totals: passed 270, failed 0, not run 0
 
 ## Change summary
 
-- Read only metadata and the exact A1:AY2 range; one response was classified in memory without retaining raw values.
-- All 51 headers matched the existing manifest; observed consent tokens remain single-response evidence and are not accepted automatically.
-- Added a standalone anonymous observation contract and synthetic tests; the manifest and operational adapter are unchanged.
-- Operational intake remains blocked pending Tally token semantics, question IDs, conditional rules, and evidence validation.
+- Compared metadata and exact header-only ranges for the source 51-column sheet and the development 53-column sheet; no response rows were read.
+- Added separate LEGACY_51 and PARASITE_53 contracts with exact full-header detection and fail-closed handling for unknown schemas.
+- Added a pure row normalizer and status-only diagnostic; legacy parasite data is NOT_COLLECTED_IN_SCHEMA and development free text is preserved without parsing.
+- Kept the original 51-column manifest and operational adapter unchanged; no intake persistence or synchronization was enabled.
 
 ## Failure causes
 
@@ -39,15 +41,13 @@
 
 ## Remaining risks
 
-- The bounded range was requested twice; the first local summary assembly failed after the read and was discarded, while the second read produced the sanitized summary.
-- Only one response was observed. Consent token meanings and alternate answers are not verified; no token is automatically treated as accepted.
-- The signature reference was classified as a non-URL string; original evidence retention and legal validity remain unverified.
-- No parasite-prevention field exists in the 51-column manifest; its Sheets mapping remains pending.
-- Operational intake, synchronization, Tally webhook integration, and storage remain blocked.
-- Cloud access: metadata GET 1 and exact A1:AY2 GET 2; cloud writes 0.
+- The original and development headers were read only; metadata GET 2 and bounded header-range GET 5. No response rows were read and cloud writes were 0.
+- Consent token meaning, Tally question identifiers, conditional rules, and signature evidence retention remain unverified.
+- The parasite medication/date cell remains uninterpreted free text; its parsing contract is pending evidence.
+- The new normalizer is not connected to the operational adapter; operational intake remains blocked.
 
 ## Recommended next work
 
-- Verify token meanings and all answer branches using authorized synthetic submissions or editor configuration evidence.
-- Confirm parasite-prevention export mapping and signature evidence retention before enabling any operational adapter.
-- Keep actual intake persistence disabled until the outstanding evidence and authorization gates are satisfied.
+- Validate the development schema against synthetic fixtures from every supported answer branch without using real submissions.
+- Confirm consent and signature semantics from authorized Tally configuration evidence before enabling operational binding.
+- Keep the new schema normalizer disconnected from persistence until separate approval and integration validation.
