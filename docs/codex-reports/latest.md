@@ -1,11 +1,11 @@
 # Codex work report
 
-- Step: mvp4.3-editor-evidence-contract
-- Work time (KST): 2026-11-29T13:02:40.284+09:00
+- Step: mvp4.4-sheets-response-verification
+- Work time (KST): 2026-11-29T13:20:38.267+09:00
 - Branch: feature/staff-attendance-desktop
-- Implementation commit: a0bba1cb2cbc9cd8600eb3c3917489b568b29fa9
+- Implementation commit: 73474d4f2239d0b0e63a91ffa6e44d941b5bcbd8
 - Implementation push: pushed
-- History: history/20261129T130240284-mvp4.3-editor-evidence-contract-a0bba1cb2cbc.md
+- History: history/20261129T132038267-mvp4.4-sheets-response-verification-73474d4f2239.md
 
 ## Changed files
 
@@ -18,24 +18,20 @@
 
 | Command | Status | Passed | Failed | Not run |
 | --- | --- | ---: | ---: | ---: |
-| node --test guardian-auth-server/tally-admission-sheets.test.js | executed | 22 | 0 | 0 |
+| node --test guardian-auth-server/tally-admission-sheets.test.js | executed | 25 | 0 | 0 |
 | npm.cmd run check | executed | 1 | 0 | 0 |
-| npm.cmd run test:ci (21 PASS summaries plus 227 TAP cases) | executed | 248 | 0 | 0 |
-| node --check tally editor settings contract | executed | 1 | 0 | 0 |
-| git diff --check | executed | 1 | 0 | 0 |
-| New-CodexReport.ps1 -Mode Validate | executed | 1 | 0 | 0 |
-| scripts/Test-CodexReport.ps1 | executed | 24 | 0 | 0 |
-| Direct inspection of original editor screenshots | not run | 0 | 0 | 1 |
-| Actual Tally submission validation | not run | 0 | 0 | 1 |
+| npm.cmd run test:ci | executed | 223 | 0 | 0 |
+| node --check contract and test modules | executed | 2 | 0 | 0 |
+| Google Sheets metadata and bounded range reads | executed | 1 | 0 | 0 |
 
-- Totals: passed 298, failed 0, not run 2
+- Totals: passed 252, failed 0, not run 0
 
 ## Change summary
 
-- 사용자가 캡처 10장을 검토해 제공한 설정 요약을 USER_PROVIDED_EDITOR_SCREENSHOT_REVIEW로 별도 계약에 기록했습니다.
-- 33개 설정 항목을 문서화했고 조건부 표시 규칙 11개, 독립 필수 체크박스 5개, 직접 검증 완료 0개로 구분했습니다.
-- 51열 Sheets manifest는 변경하지 않았고 질문 ID 및 Sheets 교차 매핑은 미확정으로 유지했습니다.
-- 실제 Tally 제출 검증과 운영 입력 검증 활성화는 수행하지 않았습니다.
+- Read only metadata and the exact A1:AY2 range; one response was classified in memory without retaining raw values.
+- All 51 headers matched the existing manifest; observed consent tokens remain single-response evidence and are not accepted automatically.
+- Added a standalone anonymous observation contract and synthetic tests; the manifest and operational adapter are unchanged.
+- Operational intake remains blocked pending Tally token semantics, question IDs, conditional rules, and evidence validation.
 
 ## Failure causes
 
@@ -43,11 +39,15 @@
 
 ## Remaining risks
 
-- Question IDs and Sheets crosswalk are unverified.
-- Conditional detail requiredness and actual response mappings remain unverified.
-- Signature source format, storage URL meaning, access, and retention are unresolved.
-- The settings contract is user-provided evidence only and is not enabled as production validation.
+- The bounded range was requested twice; the first local summary assembly failed after the read and was discarded, while the second read produced the sanitized summary.
+- Only one response was observed. Consent token meanings and alternate answers are not verified; no token is automatically treated as accepted.
+- The signature reference was classified as a non-URL string; original evidence retention and legal validity remain unverified.
+- No parasite-prevention field exists in the 51-column manifest; its Sheets mapping remains pending.
+- Operational intake, synchronization, Tally webhook integration, and storage remain blocked.
+- Cloud access: metadata GET 1 and exact A1:AY2 GET 2; cloud writes 0.
 
 ## Recommended next work
 
-- When available, compare a read-only authorized editor export with the user-provided review contract, resolve question IDs and Sheets crosswalk, and verify actual submission response mappings before enabling intake validation.
+- Verify token meanings and all answer branches using authorized synthetic submissions or editor configuration evidence.
+- Confirm parasite-prevention export mapping and signature evidence retention before enabling any operational adapter.
+- Keep actual intake persistence disabled until the outstanding evidence and authorization gates are satisfied.
