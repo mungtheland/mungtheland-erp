@@ -4,7 +4,6 @@ const { HEADER_MANIFEST } = require('./tally-admission-sheets.manifest');
 
 const LEGACY_51 = makeSchema({
   version: 'LEGACY_51',
-  spreadsheetId: HEADER_MANIFEST.spreadsheetId,
   headers: HEADER_MANIFEST.headers,
   candidates: HEADER_MANIFEST.columns.map(column => column.erpCandidate),
   parasiteMode: 'NOT_COLLECTED_IN_SCHEMA'
@@ -26,24 +25,33 @@ const parasite53Candidates = [
 
 const PARASITE_53 = makeSchema({
   version: 'PARASITE_53',
-  spreadsheetId: '1E0HjSRuAkiX1MNJBCllhewOH1kJ8pxHRHbVpccBFHnk',
   headers: parasite53Headers,
   candidates: parasite53Candidates,
   parasiteMode: 'COLLECTED'
 });
 
 const SCHEMAS = Object.freeze([LEGACY_51, PARASITE_53]);
+const SHEET_CONNECTIONS = Object.freeze([
+  Object.freeze({
+    key: 'ORIGINAL_SOURCE', spreadsheetId: HEADER_MANIFEST.spreadsheetId,
+    role: 'ORIGINAL_SOURCE_READ_ONLY', allowedSchemaVersions: Object.freeze(['LEGACY_51'])
+  }),
+  Object.freeze({
+    key: 'DEVELOPMENT_VALIDATION', spreadsheetId: '1E0HjSRuAkiX1MNJBCllhewOH1kJ8pxHRHbVpccBFHnk',
+    role: 'DEVELOPMENT_ONLY_NOT_OPERATIONAL', allowedSchemaVersions: Object.freeze(['PARASITE_53'])
+  })
+]);
 const CONSENT_GROUP_IDS = Object.freeze([
   'contractTerms', 'incidentLiability', 'truthfulSafetyDisclosure', 'emergencyCare', 'personalDataUse'
 ]);
 
-function makeSchema({ version, spreadsheetId, headers, candidates, parasiteMode }) {
+function makeSchema({ version, headers, candidates, parasiteMode }) {
   if (headers.length !== candidates.length || new Set(headers).size !== headers.length ||
       headers.some(header => typeof header !== 'string' || !header)) {
     throw new Error('TALLY_SHEETS_SCHEMA_DEFINITION_INVALID');
   }
   return Object.freeze({
-    version, spreadsheetId, tabName: '시트1', columnCount: headers.length,
+    version, tabName: '시트1', columnCount: headers.length,
     headers: Object.freeze([...headers]), candidates: Object.freeze([...candidates]), parasiteMode
   });
 }
@@ -56,13 +64,46 @@ function detectTallySheetsSchema(headers) {
   return matches[0];
 }
 
-function normalizeTallySheetsRow(headers, row) {
-  const schema = detectTallySheetsSchema(headers);
-  if (!Array.isArray(row) || row.length !== schema.columnCount) {
-    throw schemaError('TALLY_SHEETS_ROW_WIDTH_MISMATCH');
+function validateTallySheetsConnection({ spreadsheetId, headers } = {}) {
+  let schemaResult;
+  try {
+    const schema = detectTallySheetsSchema(headers);
+    schemaResult = Object.freeze({ status: 'MATCHED', version: schema.version, columnCount: schema.columnCount });
+  } catch (_) {
+    schemaResult = Object.freeze({ status: 'UNKNOWN', code: 'TALLY_SHEETS_SCHEMA_UNKNOWN' });
   }
 
-  const fields = Object.fromEntries(schema.candidates.map((field, index) => [field, row[index] ?? '']));
+  const connection = SHEET_CONNECTIONS.find(item => item.spreadsheetId === spreadsheetId);
+  let connectionResult;
+  if (!connection) {
+    connectionResult = Object.freeze({ status: 'UNAPPROVED_SPREADSHEET', role: null });
+  } else if (schemaResult.status === 'MATCHED' && !connection.allowedSchemaVersions.includes(schemaResult.version)) {
+    connectionResult = Object.freeze({
+      status: 'SCHEMA_NOT_ALLOWED_FOR_TARGET', role: connection.role,
+      targetKey: connection.key, allowedSchemaVersions: connection.allowedSchemaVersions
+    });
+  } else {
+    connectionResult = Object.freeze({
+      status: 'TARGET_MATCHED', role: connection.role, targetKey: connection.key,
+      allowedSchemaVersions: connection.allowedSchemaVersions
+    });
+  }
+  return Object.freeze({
+    connection: connectionResult,
+    schema: schemaResult,
+    operationalProcessing: Object.freeze({ status: 'BLOCKED', reason: 'OPERATIONAL_INTAKE_NOT_ENABLED' })
+  });
+}
+
+function normalizeTallySheetsRow(headers, row) {
+  const schema = detectTallySheetsSchema(headers);
+  if (!Array.isArray(row) || row.length > schema.columnCount) {
+    throw schemaError('TALLY_SHEETS_ROW_WIDTH_MISMATCH');
+  }
+  const returnedCellCount = row.length;
+  const normalizedRow = [...row, ...Array(schema.columnCount - row.length).fill('')];
+
+  const fields = Object.fromEntries(schema.candidates.map((field, index) => [field, normalizedRow[index] ?? '']));
   const parasites = schema.parasiteMode === 'NOT_COLLECTED_IN_SCHEMA'
     ? Object.freeze({
       collectionStatus: 'NOT_COLLECTED_IN_SCHEMA', preventionStatus: null, medicationAndDate: null,
@@ -78,7 +119,7 @@ function normalizeTallySheetsRow(headers, row) {
   const consents = Object.freeze(Object.fromEntries(CONSENT_GROUP_IDS.map((id, index) => {
     const firstColumn = schema.version === 'LEGACY_51' ? 38 + index * 2 : 40 + index * 2;
     return [id, Object.freeze({
-      statementCandidate: row[firstColumn] ?? '', responseCandidate: row[firstColumn + 1] ?? '',
+      statementCandidate: normalizedRow[firstColumn] ?? '', responseCandidate: normalizedRow[firstColumn + 1] ?? '',
       accepted: null, meaning: 'PENDING_VERIFICATION'
     })];
   })));
@@ -90,52 +131,74 @@ function normalizeTallySheetsRow(headers, row) {
     parasitePrevention: parasites,
     consents,
     photoVideoConsent: Object.freeze({
-      response: row[photoVideoIndex] ?? '', accepted: null, approvalImpact: 'NONE', meaning: 'PENDING_VERIFICATION'
+      response: normalizedRow[photoVideoIndex] ?? '', accepted: null, approvalImpact: 'NONE', meaning: 'PENDING_VERIFICATION'
     }),
-    signatureReference: row[photoVideoIndex + 1] ?? '',
-    signerName: row[photoVideoIndex + 2] ?? ''
+    signatureReference: normalizedRow[photoVideoIndex + 1] ?? '',
+    signerName: normalizedRow[photoVideoIndex + 2] ?? '',
+    normalizedRow: Object.freeze(normalizedRow),
+    rowCoverage: Object.freeze({
+      returnedCellCount, normalizedColumnCount: schema.columnCount,
+      paddedTrailingCellCount: schema.columnCount - returnedCellCount,
+      trailingCellEvidence: schema.columnCount === returnedCellCount
+        ? 'ALL_COLUMNS_RETURNED' : 'OMITTED_BY_API_NOT_CONFIRMED_EMPTY'
+    })
   });
 }
 
 function diagnoseTallySheetsRow(headers, row) {
   const schema = detectTallySheetsSchema(headers);
-  if (!Array.isArray(row) || row.length !== schema.columnCount) {
+  if (!Array.isArray(row) || row.length > schema.columnCount) {
     throw schemaError('TALLY_SHEETS_ROW_WIDTH_MISMATCH');
   }
+  const returnedCellCount = row.length;
+  const normalizedRow = [...row, ...Array(schema.columnCount - row.length).fill('')];
   const present = value => value !== null && value !== undefined &&
     (typeof value !== 'string' || value.trim() !== '');
+  const cellStatus = index => index >= returnedCellCount
+    ? 'NOT_RETURNED_TRAILING_CELL' : present(normalizedRow[index]) ? 'PRESENT' : 'EMPTY';
   const consentStart = schema.version === 'LEGACY_51' ? 38 : 40;
   const photoVideoIndex = schema.version === 'LEGACY_51' ? 48 : 50;
-  const signatureValue = row[photoVideoIndex + 1];
-  const signatureFormat = !present(signatureValue) ? 'EMPTY'
+  const signatureValue = normalizedRow[photoVideoIndex + 1];
+  const signatureFormat = photoVideoIndex + 1 >= returnedCellCount ? 'NOT_RETURNED_TRAILING_CELL'
+    : !present(signatureValue) ? 'EMPTY'
     : typeof signatureValue !== 'string' ? 'OTHER_TYPE'
       : /^https:\/\//i.test(signatureValue) ? 'HTTPS_URL'
         : 'NON_URL_STRING';
   return Object.freeze({
     schemaVersion: schema.version,
     columnCount: schema.columnCount,
+    cellStatuses: Object.freeze(normalizedRow.map((_, index) => cellStatus(index))),
     consentGroups: Object.freeze(CONSENT_GROUP_IDS.map((id, index) => Object.freeze({
       id,
-      statement: present(row[consentStart + index * 2]) ? 'PRESENT' : 'EMPTY',
-      response: present(row[consentStart + index * 2 + 1]) ? 'PRESENT' : 'EMPTY',
+      statement: cellStatus(consentStart + index * 2),
+      response: cellStatus(consentStart + index * 2 + 1),
       accepted: null, meaning: 'PENDING_VERIFICATION'
     }))),
     photoVideoConsent: Object.freeze({
-      presence: present(row[photoVideoIndex]) ? 'PRESENT' : 'EMPTY',
+      presence: cellStatus(photoVideoIndex),
       accepted: null, approvalImpact: 'NONE', meaning: 'PENDING_VERIFICATION'
     }),
     signatureReference: Object.freeze({
-      presence: present(signatureValue) ? 'PRESENT' : 'EMPTY', format: signatureFormat
+      presence: cellStatus(photoVideoIndex + 1), format: signatureFormat
     }),
-    signerName: present(row[photoVideoIndex + 2]) ? 'PRESENT' : 'EMPTY',
+    signerName: cellStatus(photoVideoIndex + 2),
     parasitePrevention: schema.version === 'LEGACY_51'
-      ? 'NOT_COLLECTED_IN_SCHEMA' : 'PRESENT_OR_EMPTY_VALUE_NOT_INTERPRETED'
+      ? 'NOT_COLLECTED_IN_SCHEMA' : Object.freeze({
+        status: 'COLLECTED', preventionStatus: cellStatus(36), medicationAndDate: cellStatus(37)
+      }),
+    rowCoverage: Object.freeze({
+      returnedCellCount, normalizedColumnCount: schema.columnCount,
+      paddedTrailingCellCount: schema.columnCount - returnedCellCount,
+      trailingCellEvidence: schema.columnCount === returnedCellCount
+        ? 'ALL_COLUMNS_RETURNED' : 'OMITTED_BY_API_NOT_CONFIRMED_EMPTY'
+    })
   });
 }
 
 function schemaError(code) { const error = new Error(code); error.code = code; return error; }
 
 module.exports = {
-  LEGACY_51, PARASITE_53, SCHEMAS, detectTallySheetsSchema,
+  LEGACY_51, PARASITE_53, SCHEMAS, SHEET_CONNECTIONS,
+  detectTallySheetsSchema, validateTallySheetsConnection,
   normalizeTallySheetsRow, diagnoseTallySheetsRow
 };

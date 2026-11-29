@@ -5,15 +5,19 @@ const assert = require('node:assert/strict');
 const { HEADER_MANIFEST } = require('./tally-admission-sheets.manifest');
 const {
   LEGACY_51, PARASITE_53, detectTallySheetsSchema,
-  normalizeTallySheetsRow, diagnoseTallySheetsRow
+  normalizeTallySheetsRow, diagnoseTallySheetsRow,
+  validateTallySheetsConnection, SHEET_CONNECTIONS
 } = require('./tally-admission-schemas');
 
 const expectedDifferences = new Set([5, 9, 13]);
 const syntheticRow = length => Array.from({ length }, (_, index) => `SYNTHETIC-${index + 1}`);
+const SHEET_CONNECTIONS_ORIGINAL_ID = SHEET_CONNECTIONS.find(connection => connection.key === 'ORIGINAL_SOURCE').spreadsheetId;
+const SHEET_CONNECTIONS_DEVELOPMENT_ID = SHEET_CONNECTIONS.find(connection => connection.key === 'DEVELOPMENT_VALIDATION').spreadsheetId;
 
 test('LEGACY_51 exactly preserves the original 51-column manifest', () => {
   assert.equal(LEGACY_51.columnCount, 51);
   assert.deepEqual(LEGACY_51.headers, HEADER_MANIFEST.headers);
+  assert.equal(Object.hasOwn(LEGACY_51, 'spreadsheetId'), false);
   assert.equal(detectTallySheetsSchema(HEADER_MANIFEST.headers).version, 'LEGACY_51');
 });
 
@@ -24,6 +28,7 @@ test('PARASITE_53 is exact, versioned, and keeps only the three reviewed wording
   assert.equal(PARASITE_53.headers[13], '반려견 색상을 입력해 주세요.');
   assert.match(PARASITE_53.headers[36], /기생충/);
   assert.match(PARASITE_53.headers[37], /제품명.*투여일/);
+  assert.equal(Object.hasOwn(PARASITE_53, 'spreadsheetId'), false);
   assert.equal(detectTallySheetsSchema(PARASITE_53.headers).version, 'PARASITE_53');
   for (let index = 0; index < 36; index++) {
     if (!expectedDifferences.has(index)) assert.equal(PARASITE_53.headers[index], HEADER_MANIFEST.headers[index]);
@@ -104,14 +109,102 @@ test('diagnostics reveal only field statuses and never raw response values', () 
     assert.equal(diagnostic.schemaVersion, schema.version);
     assert.equal(diagnostic.consentGroups.length, 5);
     assert.equal(diagnostic.signatureReference.presence, 'PRESENT');
-    assert.equal(diagnostic.parasitePrevention, schema.version === 'LEGACY_51'
-      ? 'NOT_COLLECTED_IN_SCHEMA' : 'PRESENT_OR_EMPTY_VALUE_NOT_INTERPRETED');
+    assert.deepEqual(diagnostic.parasitePrevention, schema.version === 'LEGACY_51'
+      ? 'NOT_COLLECTED_IN_SCHEMA'
+      : { status: 'COLLECTED', preventionStatus: 'PRESENT', medicationAndDate: 'PRESENT' });
   }
 });
 
 test('row width mismatch is rejected and no reader or writer is exposed', () => {
-  assert.throws(() => normalizeTallySheetsRow(LEGACY_51.headers, syntheticRow(53)), { code: 'TALLY_SHEETS_ROW_WIDTH_MISMATCH' });
-  assert.throws(() => normalizeTallySheetsRow(PARASITE_53.headers, syntheticRow(51)), { code: 'TALLY_SHEETS_ROW_WIDTH_MISMATCH' });
+  assert.throws(() => normalizeTallySheetsRow(LEGACY_51.headers, syntheticRow(52)), { code: 'TALLY_SHEETS_ROW_WIDTH_MISMATCH' });
+  assert.throws(() => normalizeTallySheetsRow(PARASITE_53.headers, syntheticRow(54)), { code: 'TALLY_SHEETS_ROW_WIDTH_MISMATCH' });
+  assert.throws(() => normalizeTallySheetsRow(LEGACY_51.headers, 'not an array'), { code: 'TALLY_SHEETS_ROW_WIDTH_MISMATCH' });
+  assert.throws(() => normalizeTallySheetsRow(PARASITE_53.headers, null), { code: 'TALLY_SHEETS_ROW_WIDTH_MISMATCH' });
+  assert.throws(() => diagnoseTallySheetsRow(LEGACY_51.headers, syntheticRow(52)), { code: 'TALLY_SHEETS_ROW_WIDTH_MISMATCH' });
+  assert.throws(() => diagnoseTallySheetsRow(PARASITE_53.headers, syntheticRow(54)), { code: 'TALLY_SHEETS_ROW_WIDTH_MISMATCH' });
+  assert.throws(() => diagnoseTallySheetsRow(LEGACY_51.headers, 'not an array'), { code: 'TALLY_SHEETS_ROW_WIDTH_MISMATCH' });
+  assert.throws(() => diagnoseTallySheetsRow(PARASITE_53.headers, null), { code: 'TALLY_SHEETS_ROW_WIDTH_MISMATCH' });
   assert.equal(Object.hasOwn(require('./tally-admission-schemas'), 'reader'), false);
   assert.equal(Object.hasOwn(require('./tally-admission-schemas'), 'write'), false);
+});
+
+for (const schema of [LEGACY_51, PARASITE_53]) {
+  test(`${schema.version} normalization preserves exact and internal blank-cell positions`, () => {
+    const row = syntheticRow(schema.columnCount); row[5] = '';
+    const before = [...row];
+    const normalized = normalizeTallySheetsRow(schema.headers, row);
+    assert.equal(normalized.normalizedRow.length, schema.columnCount);
+    assert.equal(Object.keys(normalized.fields).length, schema.columnCount);
+    assert.equal(normalized.rowCoverage.returnedCellCount, schema.columnCount);
+    assert.equal(normalized.rowCoverage.paddedTrailingCellCount, 0);
+    assert.equal(normalized.normalizedRow[5], '');
+    assert.deepEqual(row, before);
+  });
+
+  test(`${schema.version} pads one and multiple omitted trailing cells without shifting values`, () => {
+    for (const omitted of [1, 4]) {
+      const row = syntheticRow(schema.columnCount - omitted);
+      const before = [...row];
+      const normalized = normalizeTallySheetsRow(schema.headers, row);
+      assert.equal(normalized.normalizedRow.length, schema.columnCount);
+      assert.equal(Object.keys(normalized.fields).length, schema.columnCount);
+      assert.deepEqual(normalized.normalizedRow.slice(0, row.length), before);
+      assert.deepEqual(normalized.normalizedRow.slice(row.length), Array(omitted).fill(''));
+      assert.deepEqual(normalized.rowCoverage, {
+        returnedCellCount: row.length,
+        normalizedColumnCount: schema.columnCount,
+        paddedTrailingCellCount: omitted,
+        trailingCellEvidence: 'OMITTED_BY_API_NOT_CONFIRMED_EMPTY'
+      });
+      assert.deepEqual(row, before);
+    }
+  });
+
+  test(`${schema.version} diagnostic distinguishes returned blanks from omitted trailing cells`, () => {
+    const row = syntheticRow(schema.columnCount - 2);
+    row[3] = '';
+    const diagnostic = diagnoseTallySheetsRow(schema.headers, row);
+    assert.equal(diagnostic.rowCoverage.returnedCellCount, schema.columnCount - 2);
+    assert.equal(diagnostic.rowCoverage.paddedTrailingCellCount, 2);
+    assert.equal(diagnostic.rowCoverage.trailingCellEvidence, 'OMITTED_BY_API_NOT_CONFIRMED_EMPTY');
+    assert.equal(diagnostic.cellStatuses[3], 'EMPTY');
+    assert.equal(diagnostic.cellStatuses[schema.columnCount - 2], 'NOT_RETURNED_TRAILING_CELL');
+    assert.equal(diagnostic.cellStatuses[schema.columnCount - 1], 'NOT_RETURNED_TRAILING_CELL');
+    assert.equal(diagnostic.signatureReference.presence, 'NOT_RETURNED_TRAILING_CELL');
+  });
+}
+
+test('connection target and schema are validated independently and operational processing stays blocked', () => {
+  const original = validateTallySheetsConnection({ spreadsheetId: SHEET_CONNECTIONS_ORIGINAL_ID, headers: LEGACY_51.headers });
+  assert.equal(original.connection.status, 'TARGET_MATCHED');
+  assert.equal(original.connection.role, 'ORIGINAL_SOURCE_READ_ONLY');
+  assert.deepEqual(original.schema, { status: 'MATCHED', version: 'LEGACY_51', columnCount: 51 });
+  assert.equal(original.operationalProcessing.status, 'BLOCKED');
+
+  const development = validateTallySheetsConnection({ spreadsheetId: SHEET_CONNECTIONS_DEVELOPMENT_ID, headers: PARASITE_53.headers });
+  assert.equal(development.connection.status, 'TARGET_MATCHED');
+  assert.equal(development.connection.role, 'DEVELOPMENT_ONLY_NOT_OPERATIONAL');
+  assert.deepEqual(development.schema, { status: 'MATCHED', version: 'PARASITE_53', columnCount: 53 });
+  assert.equal(development.operationalProcessing.status, 'BLOCKED');
+});
+
+test('unknown IDs and ID/schema mismatches never auto-switch connection or schema', () => {
+  const wrongId = validateTallySheetsConnection({ spreadsheetId: 'SYNTHETIC-UNAPPROVED-SHEET', headers: PARASITE_53.headers });
+  assert.equal(wrongId.connection.status, 'UNAPPROVED_SPREADSHEET');
+  assert.equal(wrongId.schema.version, 'PARASITE_53');
+
+  const sourceWith53 = validateTallySheetsConnection({ spreadsheetId: SHEET_CONNECTIONS_ORIGINAL_ID, headers: PARASITE_53.headers });
+  assert.equal(sourceWith53.connection.status, 'SCHEMA_NOT_ALLOWED_FOR_TARGET');
+  assert.equal(sourceWith53.schema.version, 'PARASITE_53');
+
+  const developmentWith51 = validateTallySheetsConnection({ spreadsheetId: SHEET_CONNECTIONS_DEVELOPMENT_ID, headers: LEGACY_51.headers });
+  assert.equal(developmentWith51.connection.status, 'SCHEMA_NOT_ALLOWED_FOR_TARGET');
+  assert.equal(developmentWith51.schema.version, 'LEGACY_51');
+
+  const validIdWrongHeaders = validateTallySheetsConnection({
+    spreadsheetId: SHEET_CONNECTIONS_DEVELOPMENT_ID,
+    headers: [...PARASITE_53.headers.slice(0, 52), 'SYNTHETIC-UNKNOWN-HEADER']
+  });
+  assert.equal(validIdWrongHeaders.connection.status, 'TARGET_MATCHED');
+  assert.deepEqual(validIdWrongHeaders.schema, { status: 'UNKNOWN', code: 'TALLY_SHEETS_SCHEMA_UNKNOWN' });
 });
