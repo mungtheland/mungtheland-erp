@@ -1,39 +1,41 @@
 # Codex work report
 
-- Step: mvp4.2-tally-editor-audit
-- Work time (KST): 2026-11-29T12:42:18.806+09:00
+- Step: mvp4.3-editor-evidence-contract
+- Work time (KST): 2026-11-29T13:02:40.284+09:00
 - Branch: feature/staff-attendance-desktop
-- Implementation commit: a1fbec8bf013c01bc7d5388b3ad38e3abd84eecc
+- Implementation commit: a0bba1cb2cbc9cd8600eb3c3917489b568b29fa9
 - Implementation push: pushed
-- History: history/20261129T124218806-mvp4.2-tally-editor-audit-a1fbec8bf013.md
+- History: history/20261129T130240284-mvp4.3-editor-evidence-contract-a0bba1cb2cbc.md
 
 ## Changed files
 
 - docs/tally-admission-field-mapping.md
 - docs/tally-sheets-intake-contract.md
 - guardian-auth-server/tally-admission-sheets.test.js
+- guardian-auth-server/tally-editor-settings.contract.js
 
 ## Tests
 
 | Command | Status | Passed | Failed | Not run |
 | --- | --- | ---: | ---: | ---: |
-| node --test guardian-auth-server/tally-admission-sheets.test.js | executed | 18 | 0 | 0 |
+| node --test guardian-auth-server/tally-admission-sheets.test.js | executed | 22 | 0 | 0 |
 | npm.cmd run check | executed | 1 | 0 | 0 |
-| npm.cmd run test:ci (21 PASS summaries plus 223 TAP cases) | executed | 244 | 0 | 0 |
-| node --check adapter and test | executed | 2 | 0 | 0 |
+| npm.cmd run test:ci (21 PASS summaries plus 227 TAP cases) | executed | 248 | 0 | 0 |
+| node --check tally editor settings contract | executed | 1 | 0 | 0 |
 | git diff --check | executed | 1 | 0 | 0 |
 | New-CodexReport.ps1 -Mode Validate | executed | 1 | 0 | 0 |
 | scripts/Test-CodexReport.ps1 | executed | 24 | 0 | 0 |
-| Tally editor screenshot or authorized configuration export review | not run | 0 | 0 | 1 |
+| Direct inspection of original editor screenshots | not run | 0 | 0 | 1 |
+| Actual Tally submission validation | not run | 0 | 0 | 1 |
 
-- Totals: passed 291, failed 0, not run 1
+- Totals: passed 298, failed 0, not run 2
 
 ## Change summary
 
-- 저장소에 Tally 편집기 캡처 또는 설정 export가 없고 공개 양식 URL은 웹 열람 도구에서 접근할 수 없었습니다.
-- 실제 편집 설정 중 VERIFIED_FROM_TALLY_EDITOR로 확인한 항목은 0개이며 질문 유형, 필수성, 표시/필수 조건, 동의 의미, 서명 형식은 PENDING_VERIFICATION입니다.
-- 51열 헤더 manifest는 변경하지 않았고 테스트는 미확정 설정이 자동으로 검증 상태가 되지 않는지 합성 데이터로 확인했습니다.
-- 실제 Tally 또는 Sheets API 호출과 원장 변경은 0건입니다.
+- 사용자가 캡처 10장을 검토해 제공한 설정 요약을 USER_PROVIDED_EDITOR_SCREENSHOT_REVIEW로 별도 계약에 기록했습니다.
+- 33개 설정 항목을 문서화했고 조건부 표시 규칙 11개, 독립 필수 체크박스 5개, 직접 검증 완료 0개로 구분했습니다.
+- 51열 Sheets manifest는 변경하지 않았고 질문 ID 및 Sheets 교차 매핑은 미확정으로 유지했습니다.
+- 실제 Tally 제출 검증과 운영 입력 검증 활성화는 수행하지 않았습니다.
 
 ## Failure causes
 
@@ -41,10 +43,11 @@
 
 ## Remaining risks
 
-- Actual Tally question IDs, field types, requiredness, conditional logic, consent response tokens, and signature evidence type remain unverified because editor evidence was unavailable.
-- Synthetic tests verify fail-closed behavior only and do not verify production form settings.
-- Admission persistence, automatic synchronization, and deployment remain blocked.
+- Question IDs and Sheets crosswalk are unverified.
+- Conditional detail requiredness and actual response mappings remain unverified.
+- Signature source format, storage URL meaning, access, and retention are unresolved.
+- The settings contract is user-provided evidence only and is not enabled as production validation.
 
 ## Recommended next work
 
-- Provide a read-only Tally editor screenshot or authorized settings export covering question IDs, types, requiredness, conditional display and required rules, consent tokens, and signature field type; then update only evidence-supported mappings.
+- When available, compare a read-only authorized editor export with the user-provided review contract, resolve question IDs and Sheets crosswalk, and verify actual submission response mappings before enabling intake validation.
