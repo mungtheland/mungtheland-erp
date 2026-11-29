@@ -44,6 +44,12 @@ const SHEET_CONNECTIONS = Object.freeze([
 const CONSENT_GROUP_IDS = Object.freeze([
   'contractTerms', 'incidentLiability', 'truthfulSafetyDisclosure', 'emergencyCare', 'personalDataUse'
 ]);
+const CONDITIONAL_COLUMN_PAIRS = Object.freeze([
+  Object.freeze([16, 17]), Object.freeze([18, 19]), Object.freeze([21, 22]),
+  Object.freeze([24, 25]), Object.freeze([26, 27]), Object.freeze([28, 29]),
+  Object.freeze([30, 31]), Object.freeze([32, 33]), Object.freeze([34, 35]),
+  Object.freeze([39, 40]), Object.freeze([37, 38])
+]);
 
 function makeSchema({ version, headers, candidates, parasiteMode }) {
   if (headers.length !== candidates.length || new Set(headers).size !== headers.length ||
@@ -154,16 +160,16 @@ function diagnoseTallySheetsRow(headers, row) {
   const normalizedRow = [...row, ...Array(schema.columnCount - row.length).fill('')];
   const present = value => value !== null && value !== undefined &&
     (typeof value !== 'string' || value.trim() !== '');
+  const valueType = value => !present(value) ? 'EMPTY'
+    : typeof value === 'string' ? 'STRING'
+      : typeof value === 'boolean' ? 'BOOLEAN'
+        : typeof value === 'number' ? 'NUMBER' : 'OTHER_TYPE';
   const cellStatus = index => index >= returnedCellCount
     ? 'NOT_RETURNED_TRAILING_CELL' : present(normalizedRow[index]) ? 'PRESENT' : 'EMPTY';
   const consentStart = schema.version === 'LEGACY_51' ? 38 : 40;
   const photoVideoIndex = schema.version === 'LEGACY_51' ? 48 : 50;
   const signatureValue = normalizedRow[photoVideoIndex + 1];
-  const signatureFormat = photoVideoIndex + 1 >= returnedCellCount ? 'NOT_RETURNED_TRAILING_CELL'
-    : !present(signatureValue) ? 'EMPTY'
-    : typeof signatureValue !== 'string' ? 'OTHER_TYPE'
-      : /^https:\/\//i.test(signatureValue) ? 'HTTPS_URL'
-        : 'NON_URL_STRING';
+  const signatureEvidence = classifySignatureEvidence(signatureValue, photoVideoIndex + 1 >= returnedCellCount);
   return Object.freeze({
     schemaVersion: schema.version,
     columnCount: schema.columnCount,
@@ -172,16 +178,24 @@ function diagnoseTallySheetsRow(headers, row) {
       id,
       statement: cellStatus(consentStart + index * 2),
       response: cellStatus(consentStart + index * 2 + 1),
-      accepted: null, meaning: 'PENDING_VERIFICATION'
+      responseType: consentStart + index * 2 + 1 >= returnedCellCount
+        ? 'NOT_RETURNED_TRAILING_CELL' : valueType(normalizedRow[consentStart + index * 2 + 1]),
+      accepted: null, meaning: 'MEANING_UNVERIFIED'
     }))),
     photoVideoConsent: Object.freeze({
       presence: cellStatus(photoVideoIndex),
-      accepted: null, approvalImpact: 'NONE', meaning: 'PENDING_VERIFICATION'
+      responseType: photoVideoIndex >= returnedCellCount ? 'NOT_RETURNED_TRAILING_CELL' : valueType(normalizedRow[photoVideoIndex]),
+      sampleDeclineTokenMatched: normalizedRow[photoVideoIndex] === '동의하지 않음',
+      accepted: null, approvalImpact: 'NONE', meaning: 'MEANING_UNVERIFIED'
     }),
-    signatureReference: Object.freeze({
-      presence: cellStatus(photoVideoIndex + 1), format: signatureFormat
-    }),
+    signatureReference: Object.freeze({ presence: cellStatus(photoVideoIndex + 1), ...signatureEvidence }),
     signerName: cellStatus(photoVideoIndex + 2),
+    conditionalDetails: Object.freeze(CONDITIONAL_COLUMN_PAIRS.map(([controllerColumn, detailColumn], index) => Object.freeze({
+      ruleIndex: index + 1,
+      controllerColumn, controllerStatus: cellStatus(controllerColumn - 1),
+      detailColumn, detailStatus: cellStatus(detailColumn - 1),
+      displayState: 'UNVERIFIED_FROM_SHEETS_VALUES'
+    }))),
     parasitePrevention: schema.version === 'LEGACY_51'
       ? 'NOT_COLLECTED_IN_SCHEMA' : Object.freeze({
         status: 'COLLECTED', preventionStatus: cellStatus(36), medicationAndDate: cellStatus(37)
@@ -195,10 +209,42 @@ function diagnoseTallySheetsRow(headers, row) {
   });
 }
 
+function classifySignatureEvidence(value, notReturned = false) {
+  if (notReturned) return Object.freeze({
+    format: 'NOT_RETURNED_TRAILING_CELL', signedAccessParameterPresent: null,
+    expiryRelatedParameterPresent: null, urlAccessed: false, retention: 'UNVERIFIED', validity: 'NOT_VERIFIED'
+  });
+  if (value === null || value === undefined || value === '') return Object.freeze({
+    format: 'EMPTY', signedAccessParameterPresent: null,
+    expiryRelatedParameterPresent: null, urlAccessed: false, retention: 'UNVERIFIED', validity: 'NOT_VERIFIED'
+  });
+  if (typeof value !== 'string') return Object.freeze({
+    format: 'OTHER_TYPE', signedAccessParameterPresent: null,
+    expiryRelatedParameterPresent: null, urlAccessed: false, retention: 'UNVERIFIED', validity: 'NOT_VERIFIED'
+  });
+  try {
+    const url = new URL(value);
+    if (url.protocol !== 'https:' || !url.hostname || url.username || url.password) throw new Error('INVALID_REFERENCE');
+    const keys = [...url.searchParams.keys()];
+    return Object.freeze({
+      format: 'HTTPS_URL',
+      signedAccessParameterPresent: keys.some(key => /(?:token|signature|auth|key|credential|access)/i.test(key)),
+      expiryRelatedParameterPresent: keys.some(key => /(?:expir|expires|expiry|valid|ttl)/i.test(key)),
+      urlAccessed: false, retention: 'UNVERIFIED', validity: 'NOT_VERIFIED'
+    });
+  } catch (_) {
+    return Object.freeze({
+      format: /^https:\/\//i.test(value.trim()) ? 'HTTPS_SCHEME_MALFORMED_URL' : 'NON_URL_STRING',
+      signedAccessParameterPresent: null, expiryRelatedParameterPresent: null,
+      urlAccessed: false, retention: 'UNVERIFIED', validity: 'NOT_VERIFIED'
+    });
+  }
+}
+
 function schemaError(code) { const error = new Error(code); error.code = code; return error; }
 
 module.exports = {
   LEGACY_51, PARASITE_53, SCHEMAS, SHEET_CONNECTIONS,
   detectTallySheetsSchema, validateTallySheetsConnection,
-  normalizeTallySheetsRow, diagnoseTallySheetsRow
+  normalizeTallySheetsRow, diagnoseTallySheetsRow, classifySignatureEvidence
 };

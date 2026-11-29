@@ -6,7 +6,7 @@ const { HEADER_MANIFEST } = require('./tally-admission-sheets.manifest');
 const {
   LEGACY_51, PARASITE_53, detectTallySheetsSchema,
   normalizeTallySheetsRow, diagnoseTallySheetsRow,
-  validateTallySheetsConnection, SHEET_CONNECTIONS
+  validateTallySheetsConnection, SHEET_CONNECTIONS, classifySignatureEvidence
 } = require('./tally-admission-schemas');
 
 const expectedDifferences = new Set([5, 9, 13]);
@@ -98,6 +98,41 @@ test('photo-video decline is retained without affecting approval; signature refe
   assert.equal(diagnostic.includes(row[51]), false);
   assert.equal(diagnostic.includes(row[52]), false);
   assert.equal(JSON.parse(diagnostic).signatureReference.format, 'NON_URL_STRING');
+  assert.equal(JSON.parse(diagnostic).photoVideoConsent.sampleDeclineTokenMatched, true);
+});
+
+test('diagnostics classify each consent response type without exposing tokens or verifying meaning', () => {
+  const row = syntheticRow(53);
+  row[40] = 'SYNTHETIC-STATEMENT';
+  row[41] = 'TEST';
+  row[43] = '';
+  const diagnostic = diagnoseTallySheetsRow(PARASITE_53.headers, row);
+  assert.deepEqual(diagnostic.consentGroups[0], {
+    id: 'contractTerms', statement: 'PRESENT', response: 'PRESENT', responseType: 'STRING',
+    accepted: null, meaning: 'MEANING_UNVERIFIED'
+  });
+  assert.equal(diagnostic.consentGroups[1].response, 'EMPTY');
+  assert.equal(diagnostic.consentGroups[1].meaning, 'MEANING_UNVERIFIED');
+  const json = JSON.stringify(diagnostic);
+  assert.equal(json.includes('SYNTHETIC-STATEMENT'), false);
+  assert.equal(json.includes('TEST'), false);
+});
+
+test('signature evidence reports format and query flags without URL access or reference exposure', () => {
+  const privateReference = 'https://synthetic.invalid/sign?access_token=PRIVATE&expires=123';
+  const observed = classifySignatureEvidence(privateReference);
+  assert.deepEqual(observed, {
+    format: 'HTTPS_URL', signedAccessParameterPresent: true, expiryRelatedParameterPresent: true,
+    urlAccessed: false, retention: 'UNVERIFIED', validity: 'NOT_VERIFIED'
+  });
+  assert.deepEqual(classifySignatureEvidence(''), {
+    format: 'EMPTY', signedAccessParameterPresent: null, expiryRelatedParameterPresent: null,
+    urlAccessed: false, retention: 'UNVERIFIED', validity: 'NOT_VERIFIED'
+  });
+  assert.equal(classifySignatureEvidence('https://[malformed').format, 'HTTPS_SCHEME_MALFORMED_URL');
+  assert.equal(classifySignatureEvidence(123).format, 'OTHER_TYPE');
+  assert.equal(classifySignatureEvidence('', true).format, 'NOT_RETURNED_TRAILING_CELL');
+  assert.equal(JSON.stringify(observed).includes('PRIVATE'), false);
 });
 
 test('diagnostics reveal only field statuses and never raw response values', () => {
@@ -112,6 +147,8 @@ test('diagnostics reveal only field statuses and never raw response values', () 
     assert.deepEqual(diagnostic.parasitePrevention, schema.version === 'LEGACY_51'
       ? 'NOT_COLLECTED_IN_SCHEMA'
       : { status: 'COLLECTED', preventionStatus: 'PRESENT', medicationAndDate: 'PRESENT' });
+    assert.equal(diagnostic.conditionalDetails.length, 11);
+    assert(diagnostic.conditionalDetails.every(item => item.displayState === 'UNVERIFIED_FROM_SHEETS_VALUES'));
   }
 });
 
@@ -129,6 +166,16 @@ test('row width mismatch is rejected and no reader or writer is exposed', () => 
 });
 
 for (const schema of [LEGACY_51, PARASITE_53]) {
+  test(`${schema.version} diagnostics distinguish an omitted consent response from an actual blank`, () => {
+    const consentStart = schema.version === 'LEGACY_51' ? 38 : 40;
+    const row = syntheticRow(consentStart + 1);
+    const diagnostic = diagnoseTallySheetsRow(schema.headers, row);
+    assert.equal(diagnostic.consentGroups[0].statement, 'PRESENT');
+    assert.equal(diagnostic.consentGroups[0].response, 'NOT_RETURNED_TRAILING_CELL');
+    assert.equal(diagnostic.consentGroups[0].responseType, 'NOT_RETURNED_TRAILING_CELL');
+    assert.equal(diagnostic.consentGroups[0].meaning, 'MEANING_UNVERIFIED');
+  });
+
   test(`${schema.version} normalization preserves exact and internal blank-cell positions`, () => {
     const row = syntheticRow(schema.columnCount); row[5] = '';
     const before = [...row];
