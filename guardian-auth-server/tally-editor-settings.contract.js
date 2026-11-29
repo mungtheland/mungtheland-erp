@@ -3,6 +3,9 @@
 // Declarative review contract based on user-provided editor screenshot findings.
 // It is intentionally not connected to intake normalization or persistence.
 const EVIDENCE_STATUS = 'USER_PROVIDED_EDITOR_SCREENSHOT_REVIEW';
+const EDITOR_CONFIGURATION_OBSERVED = 'EDITOR_CONFIGURATION_OBSERVED';
+const REQUIRED_INDICATOR_OBSERVED = 'EDITOR_REQUIRED_INDICATOR_OBSERVED';
+const ACTUAL_SUBMISSION_NOT_VERIFIED = 'NOT_FULLY_VERIFIED';
 const PENDING = 'PENDING_VERIFICATION';
 
 function question(key, label, options = []) {
@@ -17,7 +20,7 @@ const behaviorQuestions = Object.freeze([
   question('biteHistory', '실제 물림 이력', ['없음', '있음']),
   question('aggressionAttemptHistory', '물려고 하거나 공격적으로 달려든 이력', ['없음', '있음']),
   question('dogApproachWarning', '다른 개 접근 시 으르렁거림·이빨 노출', ['없음', '가끔 있음', '자주 있음']),
-  question('resourceGuarding', '음식·장난감·휴식공간 자원 방어', ['없음', '있음', '잘 모르겠음']),
+  question('resourceGuarding', '음식·장난감·휴식공간 공격 행동', ['없음', '있음', '잘 모르겠음']),
   question('dogSocialBehavior', '다른 개들과 어울리는 모습', [
     '편안하게 어울림', '처음에는 경계하지만 적응함', '다른 개를 피하거나 무서워함',
     '쉽게 흥분하거나 공격적인 행동을 보임', '어울린 경험이 거의 없음'
@@ -27,13 +30,16 @@ const behaviorQuestions = Object.freeze([
 ]);
 
 const healthQuestions = Object.freeze([
-  question('currentDisease', '현재 질병', ['없음', '있음']),
-  question('medication', '복용약', ['없음', '있음']),
-  question('allergy', '알레르기', ['없음', '있음']),
-  question('recentSevenDaySymptoms', '최근 7일 이상 증상', ['없음', '있음']),
+  question('currentDisease', '현재 질병·치료', ['없음', '있음']),
+  question('medication', '현재 복용약', ['없음', '있음']),
+  question('allergy', '음식·약물 알레르기', ['없음', '있음']),
+  question('recentSevenDaySymptoms', '최근 7일 이내 증상', ['없음', '있음']),
   question('vaccination', '예방접종', ['완료', '미완료', '잘 모르겠음']),
-  question('parasitePrevention', '기생충 예방', ['내·외부 모두', '내부만', '외부만', '예방하지 않음', '잘 모르겠음']),
-  question('daycareCautions', '유치원 생활 주의사항', ['없음', '있음'])
+  question('parasitePrevention', '기생충 예방 상태', [
+    '내·외부 기생충 모두 정기적으로 예방 중', '내부기생충만 예방 중', '외부기생충만 예방 중',
+    '현재 예방하지 않음', '잘 모르겠음'
+  ]),
+  question('daycareCautions', '유치원 생활 중 특별 주의사항', ['없음', '있음'])
 ]);
 
 const conditionalRules = Object.freeze([
@@ -50,14 +56,24 @@ const conditionalRules = Object.freeze([
 ].map(([detailKey, controllerKey, equalsLabel]) => Object.freeze({
   detailKey, controllerKey,
   showWhen: Object.freeze({ operator: 'EQUALS_DISPLAY_LABEL', value: equalsLabel }),
-  requiredWhenVisible: PENDING,
-  evidenceStatus: EVIDENCE_STATUS,
+  requiredWhenVisible: true,
+  requirednessEvidenceStatus: REQUIRED_INDICATOR_OBSERVED,
+  actualSubmissionBehavior: ACTUAL_SUBMISSION_NOT_VERIFIED,
+  evidenceStatus: EDITOR_CONFIGURATION_OBSERVED,
+  source: 'USER_PROVIDED_EDITOR_SCREENSHOT',
+  adminQuestionId: 'UNVERIFIED',
   questionId: PENDING, sheetsMapping: PENDING
 })).concat([Object.freeze({
   detailKey: 'parasiteProductAndLastAdministration', controllerKey: 'parasitePrevention',
-  showWhen: Object.freeze({ operator: 'ONE_OF_DISPLAY_LABELS', values: Object.freeze(['내·외부 모두', '내부만', '외부만']) }),
-  requiredWhenVisible: PENDING,
-  evidenceStatus: EVIDENCE_STATUS,
+  showWhen: Object.freeze({ operator: 'ONE_OF_DISPLAY_LABELS', values: Object.freeze([
+    '내·외부 기생충 모두 정기적으로 예방 중', '내부기생충만 예방 중', '외부기생충만 예방 중'
+  ]) }),
+  requiredWhenVisible: true,
+  requirednessEvidenceStatus: REQUIRED_INDICATOR_OBSERVED,
+  actualSubmissionBehavior: 'SAMPLE_DISPLAY_AND_SHEETS_STORAGE_VERIFIED',
+  evidenceStatus: EDITOR_CONFIGURATION_OBSERVED,
+  source: 'USER_PROVIDED_EDITOR_SCREENSHOT',
+  adminQuestionId: 'UNVERIFIED',
   questionId: PENDING, sheetsMapping: PENDING
 })]));
 
@@ -70,14 +86,20 @@ const consentGroups = Object.freeze([
 ].map(([key, label]) => Object.freeze({
   key, label, fieldType: 'CHECKBOX', required: true,
   questionId: PENDING, sheetsMapping: PENDING, acceptedResponseToken: PENDING,
-  evidenceStatus: EVIDENCE_STATUS
+  evidenceStatus: EDITOR_CONFIGURATION_OBSERVED,
+  source: 'USER_PROVIDED_EDITOR_SCREENSHOT',
+  requiredIndicatorEvidence: 'EDITOR_REQUIRED_INDICATOR_OBSERVED',
+  sampleCheckedEvidence: 'SAMPLE_CHECKED_VERIFIED',
+  sampleStoredValue: true,
+  uncheckedSubmissionBehavior: 'UNCHECKED_SUBMISSION_BLOCK_NOT_TESTED',
+  adminQuestionId: 'UNVERIFIED'
 })));
 
 const EDITOR_SETTINGS_CONTRACT = Object.freeze({
   formKey: 'PRzER1',
   evidenceStatus: EVIDENCE_STATUS,
   directScreenshotAccess: false,
-  sourceFindings: 'USER_PROVIDED_SUMMARY_OF_TEN_EDITOR_SCREENSHOTS',
+  sourceFindings: 'USER_PROVIDED_EDITOR_SCREENSHOT_6_CAPTURE_SUMMARY',
   sheetsManifestChanged: false,
   operationalValidationEnabled: false,
   contractVersion: Object.freeze({ value: '1.0', effectiveDate: '2026-12-07', evidenceStatus: EVIDENCE_STATUS }),
@@ -117,6 +139,9 @@ function evaluateSyntheticRule(rule, answers) {
     displayStatus: condition ? 'DISPLAYED' : 'NOT_DISPLAYED',
     valueStatus: condition ? 'VISIBLE_VALUE_NOT_EVALUATED' : 'NOT_APPLICABLE_WHILE_HIDDEN',
     requiredness: rule.requiredWhenVisible,
+    requirednessEvidenceStatus: rule.requirednessEvidenceStatus,
+    actualSubmissionBehavior: rule.actualSubmissionBehavior,
+    adminQuestionId: rule.adminQuestionId,
     mode: 'SYNTHETIC_ONLY', operationalValidationEnabled: false
   });
 }
@@ -128,8 +153,11 @@ function evaluateSyntheticDetail(rule, answers, detailValue) {
   return Object.freeze({
     detailKey: rule.detailKey,
     displayStatus: 'DISPLAYED',
-    valueStatus: hasValue ? 'VISIBLE_VALUE_PRESENT' : 'VISIBLE_EMPTY_REQUIREDNESS_UNVERIFIED',
+    valueStatus: hasValue ? 'VISIBLE_VALUE_PRESENT' : 'VISIBLE_EMPTY_REQUIREDNESS_EXECUTION_NOT_TESTED',
     requiredness: rule.requiredWhenVisible,
+    requirednessEvidenceStatus: rule.requirednessEvidenceStatus,
+    actualSubmissionBehavior: rule.actualSubmissionBehavior,
+    adminQuestionId: rule.adminQuestionId,
     mode: 'SYNTHETIC_ONLY', operationalValidationEnabled: false
   });
 }

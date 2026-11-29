@@ -362,7 +362,9 @@ test('editor review contract records user-provided evidence without inventing qu
   assert.ok([...EDITOR_SETTINGS_CONTRACT.behaviorQuestions, ...EDITOR_SETTINGS_CONTRACT.healthQuestions]
     .every(item => item.fieldType === 'PENDING_VERIFICATION' && item.required === 'PENDING_VERIFICATION'));
   assert.ok(EDITOR_SETTINGS_CONTRACT.conditionalRules.every(rule =>
-    rule.questionId === 'PENDING_VERIFICATION' && rule.requiredWhenVisible === 'PENDING_VERIFICATION'));
+    rule.questionId === 'PENDING_VERIFICATION' && rule.adminQuestionId === 'UNVERIFIED' &&
+    rule.requiredWhenVisible === true && rule.requirednessEvidenceStatus === 'EDITOR_REQUIRED_INDICATOR_OBSERVED' &&
+    rule.actualSubmissionBehavior !== 'VERIFIED'));
   assert.deepEqual(EDITOR_SETTINGS_CONTRACT.contractVersion, {
     value: '1.0', effectiveDate: '2026-12-07', evidenceStatus: 'USER_PROVIDED_EDITOR_SCREENSHOT_REVIEW'
   });
@@ -379,19 +381,20 @@ test('eleven conditional display rules distinguish hidden details from visible e
     assert.equal(evaluateSyntheticRule(rule, { [rule.controllerKey]: '없음' }).valueStatus, 'NOT_APPLICABLE_WHILE_HIDDEN');
     assert.equal(evaluateSyntheticDetail(rule, { [rule.controllerKey]: '없음' }, '').valueStatus, 'NOT_APPLICABLE_WHILE_HIDDEN');
     const visibleEmpty = evaluateSyntheticDetail(rule, { [rule.controllerKey]: '있음' }, '');
-    assert.equal(visibleEmpty.valueStatus, 'VISIBLE_EMPTY_REQUIREDNESS_UNVERIFIED');
-    assert.equal(visibleEmpty.requiredness, 'PENDING_VERIFICATION');
+    assert.equal(visibleEmpty.valueStatus, 'VISIBLE_EMPTY_REQUIREDNESS_EXECUTION_NOT_TESTED');
+    assert.equal(visibleEmpty.requiredness, true);
+    assert.equal(visibleEmpty.actualSubmissionBehavior, 'NOT_FULLY_VERIFIED');
     assert.equal(evaluateSyntheticDetail(rule, { [rule.controllerKey]: '있음' }, 'synthetic detail').valueStatus, 'VISIBLE_VALUE_PRESENT');
     const unknown = evaluateSyntheticRule(rule, { [rule.controllerKey]: '잘 모르겠음' });
     assert.equal(unknown.displayStatus, 'NOT_DISPLAYED');
-    assert.equal(unknown.requiredness, 'PENDING_VERIFICATION');
+    assert.equal(unknown.requiredness, true);
   }
   const parasite = rules.find(rule => rule.controllerKey === 'parasitePrevention');
   assert.equal(parasite.showWhen.operator, 'ONE_OF_DISPLAY_LABELS');
-  for (const label of ['내·외부 모두', '내부만', '외부만']) {
+  for (const label of ['내·외부 기생충 모두 정기적으로 예방 중', '내부기생충만 예방 중', '외부기생충만 예방 중']) {
     assert.equal(evaluateSyntheticRule(parasite, { parasitePrevention: label }).displayStatus, 'DISPLAYED');
   }
-  for (const label of ['예방하지 않음', '잘 모르겠음']) {
+  for (const label of ['현재 예방하지 않음', '잘 모르겠음']) {
     assert.equal(evaluateSyntheticRule(parasite, { parasitePrevention: label }).displayStatus, 'NOT_DISPLAYED');
   }
   assert.ok(EDITOR_SETTINGS_CONTRACT.behaviorQuestions.some(item => item.key === 'resourceGuarding' && item.options.includes('잘 모르겠음')));
@@ -404,6 +407,10 @@ test('five mandatory consent groups remain independent and unverified tokens nev
   assert.equal(groups.length, 5);
   assert.equal(new Set(groups.map(group => group.key)).size, 5);
   assert.ok(groups.every(group => group.fieldType === 'CHECKBOX' && group.required === true));
+  assert.ok(groups.every(group => group.evidenceStatus === 'EDITOR_CONFIGURATION_OBSERVED' &&
+    group.requiredIndicatorEvidence === 'EDITOR_REQUIRED_INDICATOR_OBSERVED' &&
+    group.sampleCheckedEvidence === 'SAMPLE_CHECKED_VERIFIED' && group.sampleStoredValue === true &&
+    group.uncheckedSubmissionBehavior === 'UNCHECKED_SUBMISSION_BLOCK_NOT_TESTED' && group.adminQuestionId === 'UNVERIFIED'));
   for (const group of groups) {
     assert.deepEqual(interpretConsentResponseToken(group, 'synthetic-checked'), {
       status: 'PENDING_VERIFICATION', accepted: null, issuanceOrIntakeGate: 'BLOCKED'
