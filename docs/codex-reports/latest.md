@@ -1,42 +1,39 @@
 # Codex work report
 
-- Step: mvp56-issue7-payment
-- Work time (KST): 2026-11-29T18:47:21.414+09:00
+- Step: mvp5.7-issue8-partner-auth
+- Work time (KST): 2026-11-29T19:25:21.807+09:00
 - Branch: feature/staff-attendance-desktop
-- Implementation commit: cb3ecf245d97583fc032edcf9b5716eb568546f8
+- Implementation commit: 4d7a6487e02ae7076a69b2cb074a1b3221b918e4
 - Implementation push: pushed
-- History: history/20261129T184721414-mvp56-issue7-payment-cb3ecf245d97.md
+- History: history/20261129T192521807-mvp5.7-issue8-partner-auth-4d7a6487e02a.md
 
 ## Changed files
 
-- docs/issue-7-partner-payment-security.md
-- guardian-auth-server/partner-payment-security.js
-- guardian-auth-server/partner-payment-security.test.js
+- docs/issue-8-partner-payment-auth.md
+- guardian-auth-server/partner-payment-authenticate.js
+- guardian-auth-server/partner-payment-authenticate.test.js
 - package.json
-- src/Index.html
-- src/Passes.js
-- tests/operational-journey.integration.test.js
-- tests/pass-adjust-release-candidate.integration.test.js
-- tests/pass-payment-legacy-gate.test.js
-- tests/passes.integration.test.js
 
 ## Tests
 
 | Command | Status | Passed | Failed | Not run |
 | --- | --- | ---: | ---: | ---: |
-| npm.cmd run test:ci | executed | 331 | 0 | 0 |
+| node --test guardian-auth-server/partner-payment-authenticate.test.js guardian-auth-server/partner-payment-security.test.js | executed | 17 | 0 | 0 |
+| npm.cmd run test:ci | executed | 339 | 0 | 0 |
 | npm.cmd run check | executed | 1 | 0 | 0 |
 | git diff --check | executed | 1 | 0 | 0 |
-| Live co-owner authentication durable evidence storage and production deployment | not run | 0 | 0 | 1 |
+| No cloud API, Apps Script, or payment calls | executed | 1 | 0 | 0 |
+| scripts/New-CodexReport.ps1 -Mode Validate | executed | 1 | 0 | 0 |
+| scripts/Test-CodexReport.ps1 | executed | 24 | 0 | 0 |
 
-- Totals: passed 333, failed 0, not run 1
+- Totals: passed 384, failed 0, not run 0
 
 ## Change summary
 
-- Added a fail-closed partner payment policy plan, server-authoritative amount and discount evidence checks, duplicate/replay checks, and a contract-before-issuance gate.
-- Disabled the legacy browser payment confirmation UI, rejected mdMarkPassPaid boolean confirmation, and blocked legacy pass registration before storage when trusted authorization is not configured.
-- Added nine synthetic policy tests and a legacy endpoint guard test; all use synthetic identifiers and in-memory fixtures only.
-- No live authentication, payment, Tally, ERP, accounting, notification, cloud storage, or deployment operation was performed.
+- Added a development-only Firebase Admin authenticator that requires Google sign-in and exactly two server-allowlisted co-owner subject IDs.
+- Connected verified principals to the Issue 7 payment confirmation PLAN_ONLY policy through server-owned application and evidence read ports; all plans report zero writes.
+- Documented Apps Script identity limits, account administration requirements, and remaining production blockers.
+- A first full-suite run exposed a UTF-8 BOM introduced during a local package edit; the BOM was removed and the complete CI suite then passed.
 
 ## Failure causes
 
@@ -44,13 +41,12 @@
 
 ## Remaining risks
 
-- Actual co-owner identities and trusted authenticator are not configured; operational payment confirmation and issuance remain blocked.
-- No approved product catalogue, discount evidence source, durable payment audit ledger, or cross-process idempotency store is connected.
-- The operational source code now fails closed but deployment was prohibited; the currently deployed script is unchanged and retains its prior behavior until separately approved remediation is deployed.
-- The evidence plan is PLAN_ONLY and must not be represented as a stored payment confirmation or issued pass.
+- Actual co-owner subject IDs, Firebase account mappings, and Google provider configuration were not inspected; live authentication remains BLOCKED.
+- The deployed Apps Script execution identity and access audience are not recorded in the repository; its caller identity cannot be relied on for payment authorization.
+- No HTTP endpoint or durable payment evidence store was added. Product approval, payment persistence, pass issuance, and attendance deduction remain BLOCKED.
+- No cloud reads or writes, real-user authentication, Apps Script execution, or deployment occurred.
 
 ## Recommended next work
 
-- Approve and configure a trusted server authentication source and immutable identifiers for exactly the two business partners.
-- Approve the authoritative product and discount catalogue, evidence references, rounding rule, and durable audit/idempotency store.
-- After explicit isolated deployment/write approval, verify the authenticated flow and failure recovery without using real customer payment data.
+- Provision and review exactly two individual Google/Firebase identities in a separately approved development environment, then verify server-side subject mappings without exposing identity data.
+- Before any payment write, separately approve an isolated durable evidence store and server-side admission/catalog read ports; keep production deployment disabled.
