@@ -40,6 +40,28 @@ function createInProcessReentrantLock() {
   });
 }
 
+function createAdcAccessTokenProvider({ GoogleAuthClass } = {}) {
+  let clientPromise;
+  return async function getAccessToken() {
+    try {
+      if (!clientPromise) {
+        const AuthClass = GoogleAuthClass || require('google-auth-library').GoogleAuth;
+        // Deliberately use existing ADC defaults. No scopes, account, or project
+        // are supplied here, so this helper cannot request expanded consent.
+        const auth = new AuthClass();
+        clientPromise = auth.getClient();
+      }
+      const client = await clientPromise;
+      const result = await client.getAccessToken();
+      const token = typeof result === 'string' ? result : result?.token;
+      if (typeof token !== 'string' || token.length < 20) throw new Error('missing token');
+      return token;
+    } catch (_) {
+      throw portError('SHEETS_V4_ADC_AUTH_UNAVAILABLE');
+    }
+  };
+}
+
 function assertSyntheticRow(row) {
   if (!Array.isArray(row) || row.length !== LEDGER_HEADERS.length ||
       row[0] !== 'DEVELOPMENT_INTAKE_PROBE' || row[1] !== 'TALLY_DEV' ||
@@ -145,4 +167,7 @@ function createDevelopmentSheetsV4Ports({
   return Object.freeze({ readSnapshot, writeHeader, appendRow, updateRow });
 }
 
-module.exports = { API_ROOT, FIRST_MUTABLE_ROW, createInProcessReentrantLock, createDevelopmentSheetsV4Ports };
+module.exports = {
+  API_ROOT, FIRST_MUTABLE_ROW, createInProcessReentrantLock,
+  createAdcAccessTokenProvider, createDevelopmentSheetsV4Ports
+};

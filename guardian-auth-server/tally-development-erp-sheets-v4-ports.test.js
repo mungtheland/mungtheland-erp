@@ -8,7 +8,7 @@ const {
   recordToRow, createDevelopmentSheetsLedger
 } = require('./tally-development-erp-sheets-ledger');
 const {
-  createInProcessReentrantLock, createDevelopmentSheetsV4Ports
+  createInProcessReentrantLock, createAdcAccessTokenProvider, createDevelopmentSheetsV4Ports
 } = require('./tally-development-erp-sheets-v4-ports');
 
 function synthetic(submissionId = 'SYNTH_MVP56_PORT_TEST_01') {
@@ -190,4 +190,21 @@ test('authentication failures are reduced to a safe code and never include crede
   await assert.rejects(noAuth.readSnapshot({
     spreadsheetId: DEVELOPMENT_SPREADSHEET_ID, sheetName: DEVELOPMENT_SHEET_NAME, range: 'A1:Z1000'
   }), error => error.code === 'SHEETS_V4_AUTH_UNAVAILABLE' && !error.message.includes('synthetic-secret'));
+});
+
+test('ADC provider uses the existing default credential context without requesting scopes or logging tokens', async () => {
+  const secret = 'synthetic-access-token-that-must-not-be-logged';
+  const authCalls = [];
+  const client = { getAccessToken: async () => ({ token: secret }) };
+  class FakeGoogleAuth {
+    constructor(...args) { authCalls.push({ kind: 'construct', args }); }
+    async getClient(...args) { authCalls.push({ kind: 'getClient', args }); return client; }
+  }
+  const provider = createAdcAccessTokenProvider({ GoogleAuthClass: FakeGoogleAuth });
+  const token = await provider();
+  assert.equal(token, secret);
+  assert.deepEqual(authCalls, [{ kind: 'construct', args: [] }, { kind: 'getClient', args: [] }]);
+  await assert.rejects(createAdcAccessTokenProvider({
+    GoogleAuthClass: class { async getClient() { throw new Error(secret); } }
+  })(), error => error.code === 'SHEETS_V4_ADC_AUTH_UNAVAILABLE' && !error.message.includes(secret));
 });
