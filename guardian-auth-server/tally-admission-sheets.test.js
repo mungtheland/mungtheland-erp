@@ -8,6 +8,11 @@ const {
   createReadOnlySheetsIntakeAdapter, createReadOnlySheetsResponseDiagnostic, diagnoseSheetResponseRow,
   classifySubmissionReplay, fingerprintSheetsSubmission
 } = require('./tally-admission-sheets');
+const {
+  EDITOR_SETTINGS_CONTRACT, evaluateSyntheticRule,
+  evaluateSyntheticDetail,
+  interpretConsentResponseToken, evaluateSyntheticPhotoVideoSelection
+} = require('./tally-editor-settings.contract');
 
 const headers = Array.from({ length: EXPECTED_COLUMN_COUNT }, (_, i) => `SYNTHETIC HEADER ${i + 1}`);
 const config = {
@@ -269,6 +274,87 @@ test('five consent groups, optional promotion consent, and signature type remain
   assert.deepEqual(diagnostic.signatureReference, {
     presence: 'PRESENT', format: 'PENDING_VERIFICATION', fieldType: 'PENDING_VERIFICATION'
   });
+});
+
+test('editor review contract records user-provided evidence without inventing question IDs', () => {
+  assert.equal(EDITOR_SETTINGS_CONTRACT.evidenceStatus, 'USER_PROVIDED_EDITOR_SCREENSHOT_REVIEW');
+  assert.equal(EDITOR_SETTINGS_CONTRACT.directScreenshotAccess, false);
+  assert.equal(EDITOR_SETTINGS_CONTRACT.sheetsManifestChanged, false);
+  assert.equal(EDITOR_SETTINGS_CONTRACT.operationalValidationEnabled, false);
+  assert.equal(EDITOR_SETTINGS_CONTRACT.behaviorQuestions.length, 7);
+  assert.equal(EDITOR_SETTINGS_CONTRACT.healthQuestions.length, 7);
+  assert.equal(EDITOR_SETTINGS_CONTRACT.conditionalRules.length, 11);
+  assert.equal(EDITOR_SETTINGS_CONTRACT.consentGroups.length, 5);
+  assert.ok([...EDITOR_SETTINGS_CONTRACT.behaviorQuestions, ...EDITOR_SETTINGS_CONTRACT.healthQuestions,
+    ...EDITOR_SETTINGS_CONTRACT.consentGroups, EDITOR_SETTINGS_CONTRACT.photoVideoConsent,
+    EDITOR_SETTINGS_CONTRACT.signature, EDITOR_SETTINGS_CONTRACT.signerName]
+    .every(item => item.questionId === 'PENDING_VERIFICATION' && item.sheetsMapping === 'PENDING_VERIFICATION'));
+  assert.ok([...EDITOR_SETTINGS_CONTRACT.behaviorQuestions, ...EDITOR_SETTINGS_CONTRACT.healthQuestions]
+    .every(item => item.fieldType === 'PENDING_VERIFICATION' && item.required === 'PENDING_VERIFICATION'));
+  assert.ok(EDITOR_SETTINGS_CONTRACT.conditionalRules.every(rule =>
+    rule.questionId === 'PENDING_VERIFICATION' && rule.requiredWhenVisible === 'PENDING_VERIFICATION'));
+  assert.deepEqual(EDITOR_SETTINGS_CONTRACT.contractVersion, {
+    value: '1.0', effectiveDate: '2026-12-07', evidenceStatus: 'USER_PROVIDED_EDITOR_SCREENSHOT_REVIEW'
+  });
+});
+
+test('eleven conditional display rules distinguish hidden details from visible empty values and retain unknown', () => {
+  const rules = EDITOR_SETTINGS_CONTRACT.conditionalRules;
+  assert.equal(rules.length, 11);
+  const triggeredOnYes = rules.filter(rule => rule.showWhen.operator === 'EQUALS_DISPLAY_LABEL');
+  assert.equal(triggeredOnYes.length, 10);
+  assert.ok(triggeredOnYes.every(rule => rule.showWhen.value === '있음'));
+  for (const rule of triggeredOnYes) {
+    assert.equal(evaluateSyntheticRule(rule, { [rule.controllerKey]: '있음' }).displayStatus, 'DISPLAYED');
+    assert.equal(evaluateSyntheticRule(rule, { [rule.controllerKey]: '없음' }).valueStatus, 'NOT_APPLICABLE_WHILE_HIDDEN');
+    assert.equal(evaluateSyntheticDetail(rule, { [rule.controllerKey]: '없음' }, '').valueStatus, 'NOT_APPLICABLE_WHILE_HIDDEN');
+    const visibleEmpty = evaluateSyntheticDetail(rule, { [rule.controllerKey]: '있음' }, '');
+    assert.equal(visibleEmpty.valueStatus, 'VISIBLE_EMPTY_REQUIREDNESS_UNVERIFIED');
+    assert.equal(visibleEmpty.requiredness, 'PENDING_VERIFICATION');
+    assert.equal(evaluateSyntheticDetail(rule, { [rule.controllerKey]: '있음' }, 'synthetic detail').valueStatus, 'VISIBLE_VALUE_PRESENT');
+    const unknown = evaluateSyntheticRule(rule, { [rule.controllerKey]: '잘 모르겠음' });
+    assert.equal(unknown.displayStatus, 'NOT_DISPLAYED');
+    assert.equal(unknown.requiredness, 'PENDING_VERIFICATION');
+  }
+  const parasite = rules.find(rule => rule.controllerKey === 'parasitePrevention');
+  assert.equal(parasite.showWhen.operator, 'ONE_OF_DISPLAY_LABELS');
+  for (const label of ['내·외부 모두', '내부만', '외부만']) {
+    assert.equal(evaluateSyntheticRule(parasite, { parasitePrevention: label }).displayStatus, 'DISPLAYED');
+  }
+  for (const label of ['예방하지 않음', '잘 모르겠음']) {
+    assert.equal(evaluateSyntheticRule(parasite, { parasitePrevention: label }).displayStatus, 'NOT_DISPLAYED');
+  }
+  assert.ok(EDITOR_SETTINGS_CONTRACT.behaviorQuestions.some(item => item.key === 'resourceGuarding' && item.options.includes('잘 모르겠음')));
+  assert.ok(EDITOR_SETTINGS_CONTRACT.behaviorQuestions.some(item => item.key === 'separationAnxiety' && item.options.includes('잘 모르겠음')));
+  assert.ok(EDITOR_SETTINGS_CONTRACT.healthQuestions.some(item => item.key === 'vaccination' && item.options.includes('잘 모르겠음')));
+});
+
+test('five mandatory consent groups remain independent and unverified tokens never accept', () => {
+  const groups = EDITOR_SETTINGS_CONTRACT.consentGroups;
+  assert.equal(groups.length, 5);
+  assert.equal(new Set(groups.map(group => group.key)).size, 5);
+  assert.ok(groups.every(group => group.fieldType === 'CHECKBOX' && group.required === true));
+  for (const group of groups) {
+    assert.deepEqual(interpretConsentResponseToken(group, 'synthetic-checked'), {
+      status: 'PENDING_VERIFICATION', accepted: null, issuanceOrIntakeGate: 'BLOCKED'
+    });
+  }
+  assert.deepEqual(EDITOR_SETTINGS_CONTRACT.marketingConsent, { present: false, create: false, defaultValue: false });
+});
+
+test('photo-video decline is allowed while acceptance stays pending and signature evidence is protected', () => {
+  assert.deepEqual(evaluateSyntheticPhotoVideoSelection('동의하지 않음'), {
+    status: 'DECLINED', accepted: false, approvalImpact: 'NONE', mode: 'SYNTHETIC_ONLY'
+  });
+  assert.equal(evaluateSyntheticPhotoVideoSelection('동의함').accepted, null);
+  assert.equal(EDITOR_SETTINGS_CONTRACT.photoVideoConsent.required, true);
+  assert.equal(EDITOR_SETTINGS_CONTRACT.photoVideoConsent.declineBlocksApproval, false);
+  assert.equal(EDITOR_SETTINGS_CONTRACT.signature.fieldType, 'SIGNATURE');
+  assert.equal(EDITOR_SETTINGS_CONTRACT.signature.required, true);
+  assert.equal(EDITOR_SETTINGS_CONTRACT.signature.rawFormat, 'PENDING_VERIFICATION');
+  assert.equal(EDITOR_SETTINGS_CONTRACT.signature.storageUrlMeaning, 'PENDING_VERIFICATION');
+  assert.equal(EDITOR_SETTINGS_CONTRACT.signerName.required, true);
+  assert.equal(EDITOR_SETTINGS_CONTRACT.signerName.fieldType, 'PENDING_VERIFICATION');
 });
 
 test('manifest mismatch is rejected with a constant message that excludes header content', () => {

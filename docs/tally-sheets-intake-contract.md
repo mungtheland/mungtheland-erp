@@ -68,3 +68,11 @@ Sheets 값은 Tally가 기존 연결을 통해 내보낸 현재 셀 값과 열 �
 이번 작업 환경에서 Tally 편집기 캡처, 권한 있는 설정 export 또는 편집기 연결 도구를 찾지 못했다. 공개 폼 링크도 웹 도구에서 열리지 않았다. 그러므로 질문별 Tally ID·필드 유형·필수 여부, 조건부 표시/필수 조건, 다섯 동의 토큰, 사진·영상 동의 의미, 서명 필드 유형은 모두 `PENDING_VERIFICATION`이다. 51열 manifest는 보존했으며 헤더 증거를 편집기 설정 증거로 승격하지 않았다.
 
 `tally-admission-sheets.test.js`의 추가 합성 테스트는 설정이 없는 상태에서 어떤 항목도 검증 완료로 오인하지 않도록 검사한다. 상세 체크리스트와 범주별 상태는 [`tally-admission-field-mapping.md`](tally-admission-field-mapping.md)의 MVP 4.2 절을 참고한다. 실제 Tally 설정 검증 및 운영 연동은 BLOCKED로 유지한다.
+
+## MVP 4.3 — 사용자 제공 편집기 검토 요약
+
+사용자가 10장 캡처를 확인해 제공한 설정 요약은 별도 [`tally-editor-settings.contract.js`](../guardian-auth-server/tally-editor-settings.contract.js)에 `USER_PROVIDED_EDITOR_SCREENSHOT_REVIEW`로 기록했다. 캡처 원본을 이 실행 환경에서 직접 확인하지 않았으므로 `VERIFIED_FROM_TALLY_EDITOR`로 표시하지 않는다. 기존 51열 헤더 manifest와 순서는 변경하지 않았다.
+
+설정 계약에 33개 항목 정의(기본 질문 14, 조건부 상세 11, 동의 5, 홍보 응답 1, 서명/서명자 2)를 두었다. Codex 직접 확인 기준으로 검증 완료 항목은 0개다.
+
+설정 계약은 11개 조건부 표시 규칙, 다섯 독립 필수 동의, 필수 응답인 사진·영상 선택(거부는 승인 차단 안 함), 필수 Signature 및 서명자 입력을 나타낸다. 조건부 상세 필수 여부, 내부 질문 ID, Sheets 응답 토큰, Signature 원본 형식과 보존·접근 방식은 계속 `PENDING_VERIFICATION`이다. 기생충 예방 질문은 현재 51열 manifest와 대응 관계가 확인되지 않아 연결하지 않는다. 합성 테스트만 수행하며 실제 제출 validator는 활성화하지 않는다.
