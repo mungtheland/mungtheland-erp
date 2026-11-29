@@ -1,5 +1,9 @@
 # 멍더랜드 ERP MVP 구현 계획
 
+## MVP 5.4 — 개발 실증 사전검증
+
+개발 Sheets의 메타데이터와 53열 header만 읽어 전용 문서와 스키마를 확인했다. Tally destination/알림과 비공개 개발 Drive 폴더를 검증할 수 없어 실제 제출·업로드는 0회다. 수동 실증 전제와 14건 제한을 검사하는 로컬 fail-closed 게이트 및 결과는 `docs/tally-development-rehearsal-mvp5.4.md`를 참조한다. 필요한 권한 있는 증거 전까지 개발 실증과 운영 연동은 BLOCKED다.
+
 ## MVP 5.3 — 계약 증거 보존 및 접수 복구 준비
 
 합성 검증 계약은 `docs/tally-intake-preservation-mvp5.3.md`에 기록했다. Drive/Tally/Sheets 저장, 실제 재시도, 운영 접수는 연결되지 않았다. 비공개 저장 권한, 보존 기간, 운영 source와 동의 증거 확인, 부분 저장 복구 책임자 승인이 완료되기 전까지 운영 연동은 `BLOCKED`다.
