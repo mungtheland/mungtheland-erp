@@ -1,38 +1,38 @@
 # Codex work report
 
-- Step: mvp5.5-development-integration
-- Work time (KST): 2026-11-29T16:32:58.581+09:00
+- Step: mvp5.6-development-persistence
+- Work time (KST): 2026-11-29T16:46:38.226+09:00
 - Branch: feature/staff-attendance-desktop
-- Implementation commit: 3f8c8f805490eac476309dc09f72791b1a7df740
+- Implementation commit: 2b2053b4ff9374dbb9f9580d7f08dc76cd9aab9f
 - Implementation push: pushed
-- History: history/20261129T163258581-mvp5.5-development-integration-3f8c8f805490.md
+- History: history/20261129T164638226-mvp5.6-development-persistence-2b2053b4ff93.md
 
 ## Changed files
 
 - docs/mvp-implementation-plan.md
-- docs/mvp55-development-intake-integration.md
-- guardian-auth-server/tally-development-erp-integration.js
-- guardian-auth-server/tally-development-erp-integration.test.js
+- docs/mvp56-development-erp-persistence.md
+- guardian-auth-server/tally-development-erp-sheets-ledger.js
+- guardian-auth-server/tally-development-erp-sheets-ledger.test.js
 - package.json
 
 ## Tests
 
 | Command | Status | Passed | Failed | Not run |
 | --- | --- | ---: | ---: | ---: |
-| node --test guardian-auth-server/tally-development-erp-integration.test.js guardian-auth-server/tally-intake-readiness.test.js guardian-auth-server/tally-admission-schemas.test.js guardian-auth-server/tally-admission-sheets.test.js | executed | 70 | 0 | 0 |
+| node --test tally-development-erp-sheets-ledger.test.js tally-development-erp-integration.test.js tally-intake-readiness.test.js tally-admission-schemas.test.js tally-admission-sheets.test.js | executed | 84 | 0 | 0 |
 | npm.cmd run check | executed | 1 | 0 | 0 |
-| npm.cmd run test:ci (includes 279 existing checks and 10 new cases) | executed | 289 | 0 | 0 |
-| node --check integration module and test | executed | 2 | 0 | 0 |
+| npm.cmd run test:ci (includes 289 prior checks and 14 ledger cases) | executed | 303 | 0 | 0 |
+| node --check ledger module and test | executed | 2 | 0 | 0 |
 | git diff --check | executed | 1 | 0 | 0 |
-| Live processing of development response rows in ERP | not run | 0 | 0 | 1 |
+| Live isolated ERP sheet initialization and persistence cycle | not run | 0 | 0 | 1 |
 
-- Totals: passed 363, failed 0, not run 1
+- Totals: passed 391, failed 0, not run 1
 
 ## Change summary
 
-- Added a synthetic-only integration state machine for the issue-provided 11-row development fixture shape.
-- Validated exact submission-ID replay, collision handling, concurrency serialization, failure recovery, partial-state review, lost-response reread, out-of-order processing, and schema-drift rejection.
-- No live Tally response rows were read; all fixtures used synthetic values. No Tally submissions or external writes occurred.
+- Added a development-sheet-only 26-column ledger adapter contract with exact target allowlist, exact submission-ID idempotency, lock requirement, revision checks and readback after uncertain writes.
+- Validated crash/retry and duplicate scenarios with synthetic adapters; zero issuance, accounting, notification, external, or source-row effects are exposed.
+- Read-only cloud inspection used five Google Sheets reads and one Drive metadata read; no cloud writes occurred because the connected account edit permission was not verifiable.
 
 ## Failure causes
 
@@ -40,11 +40,11 @@
 
 ## Remaining risks
 
-- The 11-row count and submission examples came from Issue #2; source response contents were not re-read, persisted, or added to fixtures.
-- Idempotency and concurrency were tested only in one Node process with an in-memory repository; persistent cross-process guarantees remain unverified.
-- No actual ERP persistence, accounting, issuance, notifications, Tally submission, Sheets access, Drive operation, or signed URL request was performed. Production remains blocked.
+- Google Drive metadata did not expose a verifiable edit capability or editor role for the connected account; Issue #3 requires stopping when write permission is unclear.
+- Google Sheets itself has no unique constraint, transaction, or distributed lock. Mock lock tests do not prove cross-process deduplication; a common Apps Script ScriptLock also covers only callers using the same script project.
+- Actual persistent restart, live partial write, live response-loss, and live concurrent request tests remain unverified. No Tally response payload was read or stored.
 
 ## Recommended next work
 
-- If actual development integration is needed, separately approve a bounded test ERP persistence target and a privacy-safe way to process the 11 source rows; preserve original rows and disable issuance, accounting, and notifications.
-- Keep production connection, deployment, issuance, accounting, and notifications blocked pending explicit approval.
+- Have the designated development sheet owner verify editor access for the approved execution identity; recheck the sheet remains empty before any separately approved persistence run.
+- Before any real integration pass, ensure all writers share one verified ScriptLock project or select a store with atomic unique-key semantics; keep issuance, accounting, notifications and production blocked.
