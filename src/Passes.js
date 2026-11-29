@@ -1,4 +1,13 @@
 /** 이용권 관리 V1. 결제·회계·출석 차감 자동 연동은 의도적으로 비활성화. */
+/** No trusted partner authenticator or durable payment-evidence ledger is configured. */
+function mdPassOperationGate_(action,data){
+  return {allowed:false,reason:'PARTNER_PAYMENT_AUTH_OR_LEDGER_NOT_CONFIGURED'};
+}
+function mdRequirePassOperation_(action,data){
+  const gate=mdPassOperationGate_(action,data);
+  if(!gate||gate.allowed!==true)throw Error(action+'_BLOCKED:'+(gate&&gate.reason||'AUTHORIZATION_UNAVAILABLE'));
+  return gate;
+}
 function mdPassDate_(v,label){
   if(!v)return '';
   const s=String(v).trim();
@@ -16,6 +25,9 @@ function mdPassMoney_(v,label){
 }
 function mdRegisterPass(data){
   data=data||{};
+  // Issuance must follow approved admission and a persisted, partner-confirmed payment.
+  // Neither the legacy client form nor its confirmPaid boolean can establish that order.
+  mdRequirePassOperation_('PASS_ISSUANCE',data);
   const dogId=mdRequired_(data.dogId,'반려견 ID');
   const product=mdRequired_(data.productName,'상품명');
   const count=Number(data.totalCount);
@@ -66,22 +78,7 @@ function mdListPasses(dogId){
       paymentStatus:r[13],status:r[14]}));
 }
 
-/** 수납 확인 후 결제상태 변경. 결제·매출 자동 기록은 별도 회계 연동 전까지 없음. */
+/** Legacy client-boolean completion is permanently fail-closed pending secure auth and evidence storage. */
 function mdMarkPassPaid(passId,confirmed){
-  passId=mdRequired_(passId,'이용권 ID');
-  if(confirmed!==true)throw Error('실제 입금 확인이 필요합니다.');
-  const lock=LockService.getScriptLock();lock.waitLock(20000);
-  try{
-    mdCheckSetup();
-    const sheet=mdSheet_('이용권관리'),row=mdFindById_(sheet,passId);
-    if(row<2)throw Error('이용권을 찾을 수 없습니다.');
-    const values=sheet.getRange(row,1,1,15).getDisplayValues()[0];
-    const payment=values[13],status=values[14];
-    if(payment==='완료')return {passId,paymentStatus:'완료',status,alreadyPaid:true,accountingRecorded:false};
-    if(payment!=='미결제')throw Error('미결제 이용권만 결제 완료 처리할 수 있습니다.');
-    if(status==='취소'||status==='소진'||status==='만료')throw Error('현재 이용권 상태에서는 결제 완료 처리가 불가합니다.');
-    sheet.getRange(row,14,1,2).setValues([['완료','사용 가능']]);
-    SpreadsheetApp.flush();
-    return {passId,paymentStatus:'완료',status:'사용 가능',alreadyPaid:false,accountingRecorded:false};
-  }finally{lock.releaseLock();}
+  throw Error('PAYMENT_CONFIRMATION_BLOCKED: trusted co-owner authentication and durable evidence ledger are not configured.');
 }

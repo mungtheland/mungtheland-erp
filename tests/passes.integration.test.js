@@ -26,6 +26,8 @@ function loadPassFunctions(runtime){
   }
 }
 loadPassFunctions(context);
+// This in-memory fixture explicitly bypasses the live fail-closed partner-auth gate.
+context.mdPassOperationGate_=()=>({allowed:true,reason:'SYNTHETIC_FIXTURE_ONLY'});
 sheets.get('고객·반려견관리').push(['DOG-TEST','CUS-TEST','테스트 보호자','000','테스트견']);
 const today=new Date().toISOString().slice(0,10);
 const created=context.mdRegisterPass({dogId:'DOG-TEST',productName:'주 2회',totalCount:3,startDate:'2020-01-01',expiryDate:'2099-12-31',price:60000,discount:0,paymentStatus:'완료',confirmPaid:true});
