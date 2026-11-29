@@ -1,11 +1,11 @@
 # Codex work report
 
-- Step: mvp4.8-sheets-normalization-target-gate
-- Work time (KST): 2026-11-29T14:22:51.380+09:00
+- Step: mvp4.9-tally-consent-signature-evidence
+- Work time (KST): 2026-11-29T14:32:51.589+09:00
 - Branch: feature/staff-attendance-desktop
-- Implementation commit: 00c0c2f27457cb89a6646aa027af9b24a31624b0
+- Implementation commit: fe9edb51c47bc9aecb9fd3601f4f2958e44359d4
 - Implementation push: pushed
-- History: history/20261129T142251380-mvp4.8-sheets-normalization-target-gate-00c0c2f27457.md
+- History: history/20261129T143251589-mvp4.9-tally-consent-signature-evidence-fe9edb51c47b.md
 
 ## Changed files
 
@@ -18,21 +18,23 @@
 
 | Command | Status | Passed | Failed | Not run |
 | --- | --- | ---: | ---: | ---: |
-| node --test guardian-auth-server/tally-admission-schemas.test.js | executed | 17 | 0 | 0 |
+| node --test guardian-auth-server/tally-admission-schemas.test.js | executed | 21 | 0 | 0 |
 | node --test guardian-auth-server/tally-admission-sheets.test.js | executed | 25 | 0 | 0 |
 | npm.cmd run check | executed | 1 | 0 | 0 |
-| npm.cmd run test:ci | executed | 240 | 0 | 0 |
+| npm.cmd run test:ci | executed | 244 | 0 | 0 |
 | node --check schema module and tests | executed | 2 | 0 | 0 |
 | git diff --check | executed | 1 | 0 | 0 |
+| Read-only development response classification | executed | 1 | 0 | 0 |
 
-- Totals: passed 286, failed 0, not run 0
+- Totals: passed 295, failed 0, not run 0
 
 ## Change summary
 
-- Short Sheets response arrays are padded only at the end; internal blanks and the caller array remain unchanged.
-- Diagnostics distinguish returned EMPTY cells from omitted trailing cells and expose returned, normalized, and padded counts without cell values.
-- Schema detection remains header-only while connection IDs are validated separately against the original/read-only and development-only target roles.
-- ID/schema mismatches fail closed and operational processing remains blocked for every combination.
+- Read only development spreadsheet metadata and the exact 53-column header plus one approved test response; no raw values were logged or persisted.
+- All five independent consent response cells were present strings of length four; token meaning remains MEANING_UNVERIFIED and no accepted decision was made.
+- The photo/video response matched the decline option for this single sample; it has no admission approval impact.
+- The signature reference was a 319-character HTTPS URL shape with a token/signature-like query parameter name and no expiry-like parameter name observed; URL was never accessed or downloaded.
+- Conditional answer values were summarized by presence only; Sheets does not expose whether each conditional question was shown.
 
 ## Failure causes
 
@@ -40,13 +42,15 @@
 
 ## Remaining risks
 
-- This step used synthetic rows only; cloud reads and writes were both 0.
-- Google Sheets may omit trailing empty values; the diagnostic marks those columns as not returned rather than asserting the submitted value was empty.
-- Consent-token meaning, Tally question IDs, conditional rules, and signature evidence retention remain unverified.
-- Schema compatibility and allowlisted target matching do not enable intake persistence or operational processing.
+- Cloud reads were metadata GET 1 and bounded A1:BA2 GET 3; cloud writes 0. The same single response row was rechecked to ensure the sanitized URL-format summary was accurate.
+- Consent meanings remain unverified beyond this single response; no consent token strings were retained or reported.
+- Photo/video decline was observed in one development response only; this does not prove all response token variants or editor configuration.
+- The signature URL was not accessed. Its availability, expiry behavior, source-file retention, legal validity, and long-term preservation remain unverified.
+- Ten conditional detail fields were empty and one parasite detail was present; Sheets does not record visibility, so no conditional display state was verified.
+- Operational intake, storage, synchronization, and Tally configuration remain unchanged and blocked.
 
 ## Recommended next work
 
-- Keep testing the normalizer with synthetic rows from both exact header contracts and malformed response widths.
-- Resolve consent and signature evidence semantics before connecting any adapter to intake storage.
-- Require a separate approved deployment and operational integration review before enabling persistence.
+- Verify every consent and conditional branch using authorized synthetic submissions or a permitted Tally configuration export.
+- Define and verify signature evidence retention without logging or exposing link contents.
+- Keep operational intake disabled until all token, field-ID, condition, and evidence gates are resolved.
