@@ -1,5 +1,9 @@
 # 멍더랜드 ERP MVP 구현 계획
 
+## MVP 5.5 — 개발 접수 중복 방지·상태·복구 통합 검증
+
+`guardian-auth-server/tally-development-erp-integration.js`에 외부 포트가 없는 합성 전용 처리 모델을 추가했다. 개발 응답 11건이라는 이슈 제공 건수에 맞춘 로컬 fixture shape를 대상으로 정확 ID 멱등성, 동시 중복, 실패 재시도, 중단 후 재조회, 순서 변경과 53열 schema drift를 검증한다. 이 검증은 실제 개발 응답 본문이나 ERP 저장을 읽거나 쓰지 않았으므로 모의 PASS와 클라우드 실증 BLOCKED를 구분한다. 상세는 `docs/codex-reports/history/`의 MVP 5.5 보고서를 참고한다.
+
 ## MVP 5.4 — 개발 실증 사전검증
 
 개발 Sheets의 메타데이터와 53열 header만 읽어 전용 문서와 스키마를 확인했다. Tally destination/알림과 비공개 개발 Drive 폴더를 검증할 수 없어 실제 제출·업로드는 0회다. 수동 실증 전제와 14건 제한을 검사하는 로컬 fail-closed 게이트 및 결과는 `docs/tally-development-rehearsal-mvp5.4.md`를 참조한다. 필요한 권한 있는 증거 전까지 개발 실증과 운영 연동은 BLOCKED다.
