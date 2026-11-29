@@ -1,5 +1,9 @@
 # 멍더랜드 ERP MVP 구현 계획
 
+## MVP 5.6 — 개발용 Sheets 영속성 어댑터 검증
+
+`guardian-auth-server/tally-development-erp-sheets-ledger.js`에 정확한 개발 Spreadsheet ID/탭 allowlist, 26열 ledger 계약, 제출 ID 멱등성, 잠금 포트 필수 조건, 부분 실패 재조회 및 revision 상태 전이를 추가했다. 합성 저장소 테스트는 통과했으나 Google Drive 메타데이터에서 현재 연결 주체의 편집 권한을 확인할 수 없어 독립 개발 ERP Sheet에는 쓰지 않았다. 실제 영속성·다중 프로세스 동시성은 BLOCKED이며 운영은 계속 차단한다. 상세는 `docs/mvp56-development-erp-persistence.md`에 있다.
+
 ## MVP 5.5 — 개발 접수 중복 방지·상태·복구 통합 검증
 
 `guardian-auth-server/tally-development-erp-integration.js`에 외부 포트가 없는 합성 전용 처리 모델을 추가했다. 개발 응답 11건이라는 이슈 제공 건수에 맞춘 로컬 fixture shape를 대상으로 정확 ID 멱등성, 동시 중복, 실패 재시도, 중단 후 재조회, 순서 변경과 53열 schema drift를 검증한다. 이 검증은 실제 개발 응답 본문이나 ERP 저장을 읽거나 쓰지 않았으므로 모의 PASS와 클라우드 실증 BLOCKED를 구분한다. 상세는 `docs/codex-reports/history/`의 MVP 5.5 보고서를 참고한다.
