@@ -232,6 +232,45 @@ test('consent values remain pending and conditional detail blanks are not treate
   assert.equal(diagnostic.marketingConsent.status, 'NOT_PRESENT_DEFAULT_FALSE');
 });
 
+test('without editor evidence, question type and requiredness never advance beyond header candidates', () => {
+  assert.equal(HEADER_MANIFEST.tallyQuestionIds, 'PENDING_VERIFICATION');
+  assert.equal(HEADER_MANIFEST.requiredness, 'PENDING_VERIFICATION');
+  assert.equal(HEADER_MANIFEST.conditionalRules, 'PENDING_VERIFICATION');
+  assert.ok(HEADER_MANIFEST.columns.every(column =>
+    column.mappingStatus === 'HEADER_CONFIRMED_CANDIDATE' && column.tallyQuestionId === 'PENDING_VERIFICATION'));
+  assert.ok(HEADER_MANIFEST.columns.every(column => !Object.hasOwn(column, 'fieldType') && !Object.hasOwn(column, 'required')));
+});
+
+test('all ten conditional-detail candidates stay pending regardless of synthetic answers', () => {
+  const populated = makeSensitiveResponseRow();
+  const empty = Array(EXPECTED_COLUMN_COUNT).fill('');
+  const populatedDiagnostic = diagnoseSheetResponseRow(HEADER_MANIFEST.headers, populated);
+  const emptyDiagnostic = diagnoseSheetResponseRow(HEADER_MANIFEST.headers, empty);
+  const expectedDetails = [17, 19, 22, 25, 27, 29, 31, 33, 35, 38];
+  assert.deepEqual(populatedDiagnostic.conditionalDetails.map(detail => detail.columnNumber), expectedDetails);
+  for (const diagnostic of [populatedDiagnostic, emptyDiagnostic]) {
+    assert.ok(diagnostic.conditionalDetails.every(detail => detail.validation === 'PENDING_VERIFICATION'));
+    assert.equal(Object.hasOwn(diagnostic, 'conditionalRules'), false);
+  }
+});
+
+test('five consent groups, optional promotion consent, and signature type remain independent and unverified', () => {
+  const row = makeSensitiveResponseRow();
+  const diagnostic = diagnoseSheetResponseRow(HEADER_MANIFEST.headers, row);
+  assert.deepEqual(diagnostic.consentGroups.map(group => group.id), [
+    'contractTerms', 'incidentLiability', 'truthfulSafetyDisclosure', 'emergencyCare', 'personalDataUse'
+  ]);
+  assert.ok(diagnostic.consentGroups.every(group =>
+    group.valueFormat === 'PENDING_VERIFICATION' && group.meaning === 'PENDING_VERIFICATION'));
+  assert.deepEqual(diagnostic.photoVideoConsent, {
+    columnNumber: 49, status: 'PRESENT', meaning: 'PENDING_VERIFICATION'
+  });
+  assert.deepEqual(diagnostic.marketingConsent, { status: 'NOT_PRESENT_DEFAULT_FALSE' });
+  assert.deepEqual(diagnostic.signatureReference, {
+    presence: 'PRESENT', format: 'PENDING_VERIFICATION', fieldType: 'PENDING_VERIFICATION'
+  });
+});
+
 test('manifest mismatch is rejected with a constant message that excludes header content', () => {
   const altered = [...HEADER_MANIFEST.headers]; altered[0] = 'SYNTHETIC-HEADER-SECRET';
   assert.throws(() => diagnoseSheetResponseRow(altered, makeSensitiveResponseRow()), error =>

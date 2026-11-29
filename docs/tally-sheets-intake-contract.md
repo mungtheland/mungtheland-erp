@@ -62,3 +62,9 @@ Sheets 값은 Tally가 기존 연결을 통해 내보낸 현재 셀 값과 열 �
 `guardian-auth-server/tally-admission-sheets.test.js`는 합성 헤더/행만 쓴다. 헤더 폭·순서·누락·중복·추가 열, 필수값, 조건부 상세, 동의 미확정, 서명 정보 비노출, 정확 ID replay/conflict, 허용된 GET 범위, 쓰기 port 차단을 검사한다. 실제 sheet를 호출하지 않는다.
 
 다음 단계에서는 Tally 편집 화면 또는 권한 있는 설정 export로 question ID, 응답 타입, 필수성, 조건식 및 동의 토큰을 확인해야 한다. 주기 실행, cursor 저장, 실패 재시도, 접수 저장 포트와 권한 주체는 별도 설계/승인 후에만 추가한다. 개발 테스트용 별도 spreadsheet도 쓰기 승인 전까지 수정하지 않는다. 69단계 TEST 원장 초기화 B와 Apps Script 배포 C는 미승인 상태를 유지한다.
+
+## MVP 4.2 — 편집기 설정 검증 게이트
+
+이번 작업 환경에서 Tally 편집기 캡처, 권한 있는 설정 export 또는 편집기 연결 도구를 찾지 못했다. 공개 폼 링크도 웹 도구에서 열리지 않았다. 그러므로 질문별 Tally ID·필드 유형·필수 여부, 조건부 표시/필수 조건, 다섯 동의 토큰, 사진·영상 동의 의미, 서명 필드 유형은 모두 `PENDING_VERIFICATION`이다. 51열 manifest는 보존했으며 헤더 증거를 편집기 설정 증거로 승격하지 않았다.
+
+`tally-admission-sheets.test.js`의 추가 합성 테스트는 설정이 없는 상태에서 어떤 항목도 검증 완료로 오인하지 않도록 검사한다. 상세 체크리스트와 범주별 상태는 [`tally-admission-field-mapping.md`](tally-admission-field-mapping.md)의 MVP 4.2 절을 참고한다. 실제 Tally 설정 검증 및 운영 연동은 BLOCKED로 유지한다.

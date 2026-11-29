@@ -75,6 +75,52 @@ CSV에 응답이 공란인 37–38열은 실제 화면의 조건식이나 해당
 
 원본 연락처 값, Submission ID, Respondent ID, 서명 URL 및 서명자 성명은 저장소·로그·보고서에 기록하지 않는다. CSV 진단 결과는 상태 코드와 집계만 반환한다.
 
+## MVP 4.2 — Tally 편집 설정 증거 대조
+
+### 증거 접근 결과
+
+이번 실행 환경에는 Tally 편집 화면 캡처나 권한 있는 설정 export가 없다. 저장소에서도 해당 증거 파일을 찾지 못했다. 제공된 공개 폼 주소는 웹 열람 도구에서 접근 불가로 반환됐으며, 연결된 앱 도구 중 Tally 편집기 접근 기능도 확인되지 않았다. 인증 시도나 우회는 하지 않았다.
+
+따라서 이번 단계에서 `VERIFIED_FROM_TALLY_EDITOR`로 승격한 설정은 **0개**다. 기존 51열 Google Sheets manifest는 정확한 헤더 순서만 증명하며 Tally 질문 ID, 필드 유형, 필수 설정 또는 분기 규칙의 근거가 아니다. 55열 CSV 관찰도 편집기 설정 증거와 구분한다.
+
+### 질문 및 조건부 설정 상태
+
+아래 항목은 검증 체크리스트다. 실제 질문 ID, 표시 조건, 필수 조건 및 필드 유형은 확인할 근거가 없어 계속 `PENDING_VERIFICATION`이다. 표시 조건과 상세 응답 필수 조건은 별도 확인해야 한다.
+
+| 논리 항목 | 필드 유형 | 필수 여부 | 표시 조건 | 상세 필수 조건 | 증거 상태 |
+|---|---|---|---|---|---|
+| 보호자 이름·연락처·비상연락처 | `PENDING_VERIFICATION` | `PENDING_VERIFICATION` | 해당 없음/미검증 | 해당 없음/미검증 | `PENDING_VERIFICATION` |
+| 반려견 기본정보 | `PENDING_VERIFICATION` | `PENDING_VERIFICATION` | 해당 없음/미검증 | 해당 없음/미검증 | `PENDING_VERIFICATION` |
+| 실제 물림 이력 | `PENDING_VERIFICATION` | `PENDING_VERIFICATION` | `PENDING_VERIFICATION` | `PENDING_VERIFICATION` | `PENDING_VERIFICATION` |
+| 공격 시도 | `PENDING_VERIFICATION` | `PENDING_VERIFICATION` | `PENDING_VERIFICATION` | `PENDING_VERIFICATION` | `PENDING_VERIFICATION` |
+| 자원 방어 | `PENDING_VERIFICATION` | `PENDING_VERIFICATION` | `PENDING_VERIFICATION` | `PENDING_VERIFICATION` | `PENDING_VERIFICATION` |
+| 사람 접촉 거부 | `PENDING_VERIFICATION` | `PENDING_VERIFICATION` | `PENDING_VERIFICATION` | `PENDING_VERIFICATION` | `PENDING_VERIFICATION` |
+| 분리불안 | `PENDING_VERIFICATION` | `PENDING_VERIFICATION` | `PENDING_VERIFICATION` | `PENDING_VERIFICATION` | `PENDING_VERIFICATION` |
+| 질병 및 복용약 | `PENDING_VERIFICATION` | `PENDING_VERIFICATION` | `PENDING_VERIFICATION` | `PENDING_VERIFICATION` | `PENDING_VERIFICATION` |
+| 알레르기 | `PENDING_VERIFICATION` | `PENDING_VERIFICATION` | `PENDING_VERIFICATION` | `PENDING_VERIFICATION` | `PENDING_VERIFICATION` |
+| 최근 이상 증상 | `PENDING_VERIFICATION` | `PENDING_VERIFICATION` | `PENDING_VERIFICATION` | `PENDING_VERIFICATION` | `PENDING_VERIFICATION` |
+| 유치원 생활 주의사항 | `PENDING_VERIFICATION` | `PENDING_VERIFICATION` | `PENDING_VERIFICATION` | `PENDING_VERIFICATION` | `PENDING_VERIFICATION` |
+| 예방접종 및 기생충 예방 | `PENDING_VERIFICATION` | `PENDING_VERIFICATION` | 해당 없음/미검증 | 해당 없음/미검증 | `PENDING_VERIFICATION` |
+
+### 동의와 서명 설정 상태
+
+| 항목 | 확인해야 할 설정 | 응답 의미/증거 상태 |
+|---|---|---|
+| 계약 조항 | 질문 ID, 유형, 필수 여부, 제출 응답 토큰 | `PENDING_VERIFICATION` |
+| 사고 책임 안내 | 질문 ID, 유형, 필수 여부, 제출 응답 토큰 | `PENDING_VERIFICATION` |
+| 안전정보 사실기재 | 질문 ID, 유형, 필수 여부, 제출 응답 토큰 | `PENDING_VERIFICATION` |
+| 응급진료 | 질문 ID, 유형, 필수 여부, 제출 응답 토큰 | `PENDING_VERIFICATION` |
+| 개인정보 수집·이용 | 질문 ID, 유형, 필수 여부, 제출 응답 토큰 | `PENDING_VERIFICATION` |
+| 사진·영상 홍보 | 질문 ID, 선택 항목 여부, 비동의 토큰 | `PENDING_VERIFICATION`; 기본값은 계속 false |
+| 마케팅 수신 | 별도 항목 존재 여부 | 확인된 항목 없음; 생성하지 않으며 기본 false |
+| 전자서명 및 서명자 | 질문 ID, Tally 필드 유형, 내보낸 값의 증거 보존 형식 | `PENDING_VERIFICATION` |
+
+다섯 계약·안전·개인정보 동의 쌍은 각각 독립된 후보로 유지한다. 실제 토큰과 출력 쌍 의미를 확인하기 전 자동 병합이나 동의 완료 판정은 금지한다. 서명값의 존재만으로 전자서명 필드 유형 또는 보존 가능한 서명 증거임을 확정하지 않는다.
+
+### 합성 테스트 및 게이트
+
+합성 회귀 테스트는 헤더 후보와 질문 ID/유형/필수성의 pending 상태, 10개 조건부 상세 후보의 미확정 상태, 5개 동의 그룹의 독립성, 사진·영상 동의와 마케팅 기본값 분리, 서명 필드 유형 미확정을 검증한다. 이 테스트는 실제 Tally 설정 검증이 아니다. 운영 adapter, 접수 저장, 자동 동기화 및 배포는 계속 차단한다. 69단계 TEST 원장 초기화 B와 배포 C는 미승인 상태를 유지한다.
+
 ## 계약, 동의, 서명
 
 - 41–50열은 열 쌍 다섯 개로 출력된다는 구조까지만 확인했다. 제목 또는 값 표현이 동일해 보이더라도 같은 Tally 내부 질문 ID라고 추정하지 않는다.
