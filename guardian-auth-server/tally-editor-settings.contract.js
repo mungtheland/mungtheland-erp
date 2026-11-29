@@ -148,10 +148,79 @@ function evaluateSyntheticPhotoVideoSelection(displayLabel) {
   return Object.freeze({ status: 'PENDING_VERIFICATION', accepted: null, approvalImpact: 'NONE', mode: 'SYNTHETIC_ONLY' });
 }
 
+function classifyObservedCell(value) {
+  const empty = value === null || value === undefined || (typeof value === 'string' && value.trim() === '');
+  const valueType = empty ? 'EMPTY'
+    : typeof value === 'string' ? 'STRING'
+      : typeof value === 'boolean' ? 'BOOLEAN'
+        : typeof value === 'number' ? (Number.isFinite(value) ? 'NUMBER' : 'INVALID_NUMBER')
+          : value instanceof Date ? (Number.isNaN(value.getTime()) ? 'INVALID_DATE' : 'DATE')
+            : Array.isArray(value) ? 'ARRAY'
+              : typeof value === 'object' ? 'OBJECT' : 'OTHER_TYPE';
+  const tokenClass = valueType === 'EMPTY' ? 'EMPTY'
+    : valueType === 'STRING' ? 'NONEMPTY_STRING_TOKEN'
+      : valueType === 'BOOLEAN' ? (value ? 'BOOLEAN_TRUE' : 'BOOLEAN_FALSE')
+        : valueType === 'NUMBER' ? 'NUMBER_TOKEN' : 'NONSCALAR_OR_UNSUPPORTED_TOKEN';
+  return Object.freeze({
+    presence: valueType === 'EMPTY' ? 'EMPTY' : 'PRESENT',
+    valueType, tokenClass,
+    tokenEvidence: valueType === 'EMPTY' ? 'NOT_OBSERVED' : 'OBSERVED_IN_SINGLE_TEST_RESPONSE'
+  });
+}
+
+function classifyConsentPairObservation(statementValue, responseValue) {
+  const statement = classifyObservedCell(statementValue);
+  const response = classifyObservedCell(responseValue);
+  return Object.freeze({
+    pairStructure: 'TWO_DISTINCT_COLUMNS',
+    columns: Object.freeze([
+      Object.freeze({ role: 'STATEMENT_COLUMN_CANDIDATE', ...statement }),
+      Object.freeze({ role: 'RESPONSE_COLUMN_CANDIDATE', ...response })
+    ]),
+    roleMapping: 'HEADER_MANIFEST_CANDIDATE_ONLY',
+    meaning: 'PENDING_VERIFICATION', accepted: null,
+    sampleEvidence: 'OBSERVED_IN_SINGLE_TEST_RESPONSE'
+  });
+}
+
+function classifySignatureReferenceObservation(value) {
+  const observation = classifyObservedCell(value);
+  let format = 'EMPTY';
+  if (observation.presence === 'PRESENT') {
+    if (typeof value !== 'string') format = 'OTHER_TYPE';
+    else {
+      try {
+        const parsed = new URL(value);
+        format = parsed.protocol === 'https:' && Boolean(parsed.hostname) && !parsed.username && !parsed.password
+          ? 'HTTPS_URL' : 'NON_URL_STRING';
+      } catch (_) { format = 'NON_URL_STRING'; }
+    }
+  }
+  return Object.freeze({
+    presence: observation.presence, valueType: observation.valueType, format,
+    fieldType: 'PENDING_VERIFICATION', sourceMeaning: 'PENDING_VERIFICATION'
+  });
+}
+
+function classifySingleResponseEvidence(responseRows) {
+  if (!Number.isInteger(responseRows) || responseRows < 0) throw new TypeError('SYNTHETIC_RESPONSE_COUNT_INVALID');
+  return Object.freeze({
+    responseRows,
+    tokenEvidence: responseRows === 1 ? 'OBSERVED_IN_SINGLE_TEST_RESPONSE' : 'SAMPLE_COUNT_NOT_SINGLE',
+    allResponseVariantsVerified: false,
+    automaticAcceptanceAllowed: false,
+    mode: 'READ_ONLY_OBSERVATION_ONLY'
+  });
+}
+
 module.exports = {
   EDITOR_SETTINGS_CONTRACT,
   evaluateSyntheticRule,
   evaluateSyntheticDetail,
   interpretConsentResponseToken,
-  evaluateSyntheticPhotoVideoSelection
+  evaluateSyntheticPhotoVideoSelection,
+  classifyObservedCell,
+  classifyConsentPairObservation,
+  classifySignatureReferenceObservation,
+  classifySingleResponseEvidence
 };

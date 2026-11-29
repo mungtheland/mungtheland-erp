@@ -11,7 +11,9 @@ const {
 const {
   EDITOR_SETTINGS_CONTRACT, evaluateSyntheticRule,
   evaluateSyntheticDetail,
-  interpretConsentResponseToken, evaluateSyntheticPhotoVideoSelection
+  interpretConsentResponseToken, evaluateSyntheticPhotoVideoSelection,
+  classifyObservedCell, classifyConsentPairObservation,
+  classifySignatureReferenceObservation, classifySingleResponseEvidence
 } = require('./tally-editor-settings.contract');
 
 const headers = Array.from({ length: EXPECTED_COLUMN_COUNT }, (_, i) => `SYNTHETIC HEADER ${i + 1}`);
@@ -216,14 +218,20 @@ test('diagnostic never logs source values and sanitizes reader exceptions', asyn
   assert.deepEqual(logged, []);
 });
 
-test('signature URL and signer value are not serialized in diagnostic output', () => {
+test('signature reference format is classified without exposing URL or signer value', () => {
   const row = makeSensitiveResponseRow();
   const diagnostic = diagnoseSheetResponseRow(HEADER_MANIFEST.headers, row);
   const serialized = JSON.stringify(diagnostic);
   assert.equal(serialized.includes(row[49]), false);
   assert.equal(serialized.includes(row[50]), false);
-  assert.deepEqual(diagnostic.signatureReference, { presence: 'PRESENT', format: 'PENDING_VERIFICATION', fieldType: 'PENDING_VERIFICATION' });
+  assert.deepEqual(diagnostic.signatureReference, {
+    presence: 'PRESENT', format: 'PENDING_VERIFICATION', fieldType: 'PENDING_VERIFICATION'
+  });
   assert.equal(diagnostic.signerName, 'PRESENT');
+  assert.equal(classifySignatureReferenceObservation(row[49]).format, 'HTTPS_URL');
+  assert.equal(classifySignatureReferenceObservation('synthetic non-url').format, 'NON_URL_STRING');
+  assert.equal(classifySignatureReferenceObservation(123).format, 'OTHER_TYPE');
+  assert.equal(classifySignatureReferenceObservation('').format, 'EMPTY');
 });
 
 test('consent values remain pending and conditional detail blanks are not treated as errors', () => {
@@ -231,6 +239,9 @@ test('consent values remain pending and conditional detail blanks are not treate
   const diagnostic = diagnoseSheetResponseRow(HEADER_MANIFEST.headers, row);
   assert.equal(diagnostic.consentGroups[0].meaning, 'PENDING_VERIFICATION');
   assert.deepEqual(diagnostic.consentGroups[0].columns.map(cell => cell.status), ['PRESENT', 'PRESENT']);
+  assert.equal(diagnostic.consentGroups[0].valueFormat, 'PENDING_VERIFICATION');
+  assert.equal(diagnostic.responseRowCount, 1);
+  assert.equal(Object.hasOwn(diagnostic, 'allResponseVariantsVerified'), false);
   assert.equal(diagnostic.conditionalDetails[0].status, 'EMPTY');
   assert.equal(diagnostic.conditionalDetails[0].validation, 'PENDING_VERIFICATION');
   assert.equal(diagnostic.photoVideoConsent.meaning, 'PENDING_VERIFICATION');
@@ -271,9 +282,68 @@ test('five consent groups, optional promotion consent, and signature type remain
     columnNumber: 49, status: 'PRESENT', meaning: 'PENDING_VERIFICATION'
   });
   assert.deepEqual(diagnostic.marketingConsent, { status: 'NOT_PRESENT_DEFAULT_FALSE' });
+  const emptyDiagnostic = diagnoseSheetResponseRow(HEADER_MANIFEST.headers, Array(EXPECTED_COLUMN_COUNT).fill(''));
+  assert.ok(emptyDiagnostic.consentGroups.every(group =>
+    group.columns[1].status === 'EMPTY'));
+  assert.equal(EDITOR_SETTINGS_CONTRACT.healthQuestions.find(item => item.key === 'parasitePrevention').sheetsMapping, 'PENDING_VERIFICATION');
   assert.deepEqual(diagnostic.signatureReference, {
     presence: 'PRESENT', format: 'PENDING_VERIFICATION', fieldType: 'PENDING_VERIFICATION'
   });
+});
+
+test('single synthetic response contract records anonymous token classes but never maps consent to accepted', () => {
+  const row = Array(EXPECTED_COLUMN_COUNT).fill('');
+  const secretValues = [];
+  for (const group of HEADER_MANIFEST.consentGroups) {
+    const statement = `SYNTHETIC-STATEMENT-${group.id}`;
+    const answer = `SYNTHETIC-CHECKED-${group.id}`;
+    row[group.columns[0] - 1] = statement;
+    row[group.columns[1] - 1] = answer;
+    secretValues.push(statement, answer);
+    const observed = classifyConsentPairObservation(statement, answer);
+    assert.equal(observed.columns[0].role, 'STATEMENT_COLUMN_CANDIDATE');
+    assert.equal(observed.columns[1].role, 'RESPONSE_COLUMN_CANDIDATE');
+    assert.equal(observed.columns[1].valueType, 'STRING');
+    assert.equal(observed.columns[1].tokenClass, 'NONEMPTY_STRING_TOKEN');
+    assert.equal(observed.columns[1].tokenEvidence, 'OBSERVED_IN_SINGLE_TEST_RESPONSE');
+    assert.equal(observed.accepted, null);
+    assert.equal(observed.meaning, 'PENDING_VERIFICATION');
+  }
+  row[48] = 'SYNTHETIC-PHOTO-SELECTION'; secretValues.push(row[48]);
+  const diagnostic = diagnoseSheetResponseRow(HEADER_MANIFEST.headers, row);
+  const serialized = JSON.stringify(diagnostic);
+  assert.ok(secretValues.every(value => !serialized.includes(value)));
+  assert.equal(classifyObservedCell(row[48]).tokenClass, 'NONEMPTY_STRING_TOKEN');
+  assert.deepEqual(classifySingleResponseEvidence(1), {
+    responseRows: 1,
+    tokenEvidence: 'OBSERVED_IN_SINGLE_TEST_RESPONSE',
+    allResponseVariantsVerified: false,
+    automaticAcceptanceAllowed: false,
+    mode: 'READ_ONLY_OBSERVATION_ONLY'
+  });
+});
+
+test('signature observation contract distinguishes empty, URL, non-URL string, and non-string without leaking reference', () => {
+  const cases = [
+    { value: '', expected: 'EMPTY' },
+    { value: 'https://synthetic.invalid/signature', expected: 'HTTPS_URL' },
+    { value: 'synthetic signature payload', expected: 'NON_URL_STRING' },
+    { value: 987654321, expected: 'OTHER_TYPE' }
+  ];
+  for (const item of cases) {
+    const row = Array(EXPECTED_COLUMN_COUNT).fill(''); row[49] = item.value;
+    const result = classifySignatureReferenceObservation(item.value);
+    assert.equal(result.format, item.expected);
+    if (String(item.value)) assert.equal(JSON.stringify(result).includes(String(item.value)), false);
+    assert.equal(result.fieldType, 'PENDING_VERIFICATION');
+  }
+});
+
+test('parasite prevention remains unmapped to the 51-column Sheets manifest', () => {
+  const parasite = EDITOR_SETTINGS_CONTRACT.healthQuestions.find(item => item.key === 'parasitePrevention');
+  assert.equal(parasite.sheetsMapping, 'PENDING_VERIFICATION');
+  assert.equal(HEADER_MANIFEST.columns.some(column => /parasite/i.test(column.erpCandidate)), false);
+  assert.equal(EDITOR_SETTINGS_CONTRACT.operationalValidationEnabled, false);
 });
 
 test('editor review contract records user-provided evidence without inventing question IDs', () => {

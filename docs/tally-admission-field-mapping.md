@@ -180,6 +180,28 @@ CSV에 응답이 공란인 37–38열은 실제 화면의 조건식이나 해당
 
 읽기 전용 설정 계약은 [`tally-editor-settings.contract.js`](../guardian-auth-server/tally-editor-settings.contract.js)에 별도 정의했다. 합성 규칙 평가 함수는 표시 조건의 예시만 평가하고 `operationalValidationEnabled`를 false로 유지한다. 이는 실제 Tally 제출 검증 또는 운영 연동이 아니다.
 
+## MVP 4.4 — 실제 Sheets 단일 응답의 익명 형식 관찰
+
+승인 범위에서 메타데이터를 1회 확인하고, `시트1!A1:AY2`만 2회 읽었다. 첫 번째 범위 응답은 로컬 상태 요약 조립 과정의 오류로 결과를 출력하지 않고 폐기했으며, 두 번째 읽기에서 원문 없는 요약을 만들었다. 두 응답 모두 파일·로그·테스트 fixture에 저장하지 않았고 fingerprint, ERP 접수, 자동 동기화는 호출하지 않았다. 실제 Sheet write는 0건이다.
+
+51개 헤더가 기존 manifest와 순서·문자열 기준 51/51 일치했고 데이터 행은 1건이었다. 이는 Sheets 열 위치와 기존 헤더 manifest의 일치만 확인한다. Tally 내부 질문 ID는 0개 확인됐고 운영 입력 매핑은 활성화하지 않았다.
+
+| 영역 | 단일 응답 관찰(원문 비기록) | 해석 한계 |
+|---|---|---|
+| 제출/응답자 식별 열 | 둘 다 `PRESENT` | ID 값과 안정성은 미기록/미검증 |
+| 보호자 및 비상연락처 (D:G) | 4개 모두 `PRESENT`, 비어 있지 않은 값 유형은 `STRING` | 응답 내용과 신원은 검증하지 않음 |
+| 반려견 정보 (H:O) | 7개 `PRESENT`, 1개 `EMPTY`; 존재 값은 `STRING` | 필수성은 미검증 |
+| 행동·건강·주의사항 (P:AL, 23개 위치) | 15개 `PRESENT`, 8개 `EMPTY`; 존재 값은 모두 `STRING` | 선택 응답의 의미는 원문 비기록으로 판정하지 않음 |
+| 조건부 상세 후보 10개 | manifest 위치 22·35는 `PRESENT`, 나머지 8개는 `EMPTY`; 존재 값은 `STRING` | 조건부 규칙의 실제 충족/필수 여부를 이 응답 하나로 검증하지 않음 |
+| 필수 동의 5쌍 (39:48) | 10개 열 모두 `PRESENT`, 존재 값은 `STRING`; 각 response 후보에서 비어 있지 않은 문자열 토큰을 1회 관찰 | 5개 토큰 모두 `OBSERVED_IN_SINGLE_TEST_RESPONSE`; 의미 및 전 제출 공통성 미확정, 자동 승인 금지 |
+| 사진·영상 동의 (49) | `PRESENT`, `STRING`, 비어 있지 않은 문자열 토큰 1회 관찰 | 동의/거부 중 무엇인지는 상태 결과에 노출하지 않고 의미도 미확정 |
+| 전자서명 참조 (50) | `PRESENT`, `STRING`, `NON_URL_STRING` | 서명 원본·법적 효력·보존성·접근 권한 미검증 |
+| 서명자 성명 (51) | `PRESENT` | 이름 값은 출력/기록하지 않음 |
+
+동의 각 쌍의 첫 번째/두 번째 열은 manifest의 statement/response 후보 구분을 사용했지만 이는 헤더 기반 후보 역할이지 질문 ID나 원본 webhook 증거 확인이 아니다. 모든 동의 의미는 `PENDING_VERIFICATION`, `accepted` 판정은 null/차단 상태다. 사진·영상 응답도 한 건의 문자열 유형만 확인했으며 동의와 거부 양쪽을 검증하지 않았다.
+
+기생충 예방 문항에 대응하는 열은 51열 manifest에서 확인되지 않았다. 55열 CSV와 혼합하지 않았고 Sheets 매핑은 `SHEETS_MAPPING_PENDING`으로 유지한다. 원문 값 및 URL을 외부화하지 않는 분류 계약과 합성 검증은 [`tally-editor-settings.contract.js`](../guardian-auth-server/tally-editor-settings.contract.js)에 있으며 운영 adapter에 연결하지 않았다.
+
 ## 계약, 동의, 서명
 
 - 41–50열은 열 쌍 다섯 개로 출력된다는 구조까지만 확인했다. 제목 또는 값 표현이 동일해 보이더라도 같은 Tally 내부 질문 ID라고 추정하지 않는다.
