@@ -1,11 +1,11 @@
 # Codex work report
 
-- Step: mvp4.7-tally-sheet-schema-compatibility
-- Work time (KST): 2026-11-29T14:14:04.352+09:00
+- Step: mvp4.8-sheets-normalization-target-gate
+- Work time (KST): 2026-11-29T14:22:51.380+09:00
 - Branch: feature/staff-attendance-desktop
-- Implementation commit: 3f2072661b9f8d2488a966105937eac0a988aabf
+- Implementation commit: 00c0c2f27457cb89a6646aa027af9b24a31624b0
 - Implementation push: pushed
-- History: history/20261129T141404352-mvp4.7-tally-sheet-schema-compatibility-3f2072661b9f.md
+- History: history/20261129T142251380-mvp4.8-sheets-normalization-target-gate-00c0c2f27457.md
 
 ## Changed files
 
@@ -13,27 +13,26 @@
 - docs/tally-sheets-intake-contract.md
 - guardian-auth-server/tally-admission-schemas.js
 - guardian-auth-server/tally-admission-schemas.test.js
-- package.json
 
 ## Tests
 
 | Command | Status | Passed | Failed | Not run |
 | --- | --- | ---: | ---: | ---: |
-| node --test guardian-auth-server/tally-admission-schemas.test.js | executed | 9 | 0 | 0 |
+| node --test guardian-auth-server/tally-admission-schemas.test.js | executed | 17 | 0 | 0 |
 | node --test guardian-auth-server/tally-admission-sheets.test.js | executed | 25 | 0 | 0 |
 | npm.cmd run check | executed | 1 | 0 | 0 |
-| npm.cmd run test:ci | executed | 232 | 0 | 0 |
+| npm.cmd run test:ci | executed | 240 | 0 | 0 |
 | node --check schema module and tests | executed | 2 | 0 | 0 |
-| Read-only header comparison | executed | 1 | 0 | 0 |
+| git diff --check | executed | 1 | 0 | 0 |
 
-- Totals: passed 270, failed 0, not run 0
+- Totals: passed 286, failed 0, not run 0
 
 ## Change summary
 
-- Compared metadata and exact header-only ranges for the source 51-column sheet and the development 53-column sheet; no response rows were read.
-- Added separate LEGACY_51 and PARASITE_53 contracts with exact full-header detection and fail-closed handling for unknown schemas.
-- Added a pure row normalizer and status-only diagnostic; legacy parasite data is NOT_COLLECTED_IN_SCHEMA and development free text is preserved without parsing.
-- Kept the original 51-column manifest and operational adapter unchanged; no intake persistence or synchronization was enabled.
+- Short Sheets response arrays are padded only at the end; internal blanks and the caller array remain unchanged.
+- Diagnostics distinguish returned EMPTY cells from omitted trailing cells and expose returned, normalized, and padded counts without cell values.
+- Schema detection remains header-only while connection IDs are validated separately against the original/read-only and development-only target roles.
+- ID/schema mismatches fail closed and operational processing remains blocked for every combination.
 
 ## Failure causes
 
@@ -41,13 +40,13 @@
 
 ## Remaining risks
 
-- The original and development headers were read only; metadata GET 2 and bounded header-range GET 5. No response rows were read and cloud writes were 0.
-- Consent token meaning, Tally question identifiers, conditional rules, and signature evidence retention remain unverified.
-- The parasite medication/date cell remains uninterpreted free text; its parsing contract is pending evidence.
-- The new normalizer is not connected to the operational adapter; operational intake remains blocked.
+- This step used synthetic rows only; cloud reads and writes were both 0.
+- Google Sheets may omit trailing empty values; the diagnostic marks those columns as not returned rather than asserting the submitted value was empty.
+- Consent-token meaning, Tally question IDs, conditional rules, and signature evidence retention remain unverified.
+- Schema compatibility and allowlisted target matching do not enable intake persistence or operational processing.
 
 ## Recommended next work
 
-- Validate the development schema against synthetic fixtures from every supported answer branch without using real submissions.
-- Confirm consent and signature semantics from authorized Tally configuration evidence before enabling operational binding.
-- Keep the new schema normalizer disconnected from persistence until separate approval and integration validation.
+- Keep testing the normalizer with synthetic rows from both exact header contracts and malformed response widths.
+- Resolve consent and signature evidence semantics before connecting any adapter to intake storage.
+- Require a separate approved deployment and operational integration review before enabling persistence.
