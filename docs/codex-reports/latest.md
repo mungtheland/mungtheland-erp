@@ -1,35 +1,42 @@
 # Codex work report
 
-- Step: mvp56-issue6
-- Work time (KST): 2026-11-29T18:30:32.481+09:00
+- Step: mvp56-issue7-payment
+- Work time (KST): 2026-11-29T18:47:21.414+09:00
 - Branch: feature/staff-attendance-desktop
-- Implementation commit: 59c1275cfeefb189e3ffd914821743310baf25c9
+- Implementation commit: cb3ecf245d97583fc032edcf9b5716eb568546f8
 - Implementation push: pushed
-- History: history/20261129T183032481-mvp56-issue6-59c1275cfeef.md
+- History: history/20261129T184721414-mvp56-issue7-payment-cb3ecf245d97.md
 
 ## Changed files
 
-- docs/issue-6-launch-readiness.md
-- guardian-auth-server/mvp56-issue6-synthetic-e2e.test.js
+- docs/issue-7-partner-payment-security.md
+- guardian-auth-server/partner-payment-security.js
+- guardian-auth-server/partner-payment-security.test.js
 - package.json
+- src/Index.html
+- src/Passes.js
+- tests/operational-journey.integration.test.js
+- tests/pass-adjust-release-candidate.integration.test.js
+- tests/pass-payment-legacy-gate.test.js
+- tests/passes.integration.test.js
 
 ## Tests
 
 | Command | Status | Passed | Failed | Not run |
 | --- | --- | ---: | ---: | ---: |
-| npm.cmd run test:ci | executed | 322 | 0 | 0 |
+| npm.cmd run test:ci | executed | 331 | 0 | 0 |
 | npm.cmd run check | executed | 1 | 0 | 0 |
 | git diff --check | executed | 1 | 0 | 0 |
-| Live Tally Sheets Firebase Apps Script and production journey verification | not run | 0 | 0 | 1 |
+| Live co-owner authentication durable evidence storage and production deployment | not run | 0 | 0 | 1 |
 
-- Totals: passed 324, failed 0, not run 1
+- Totals: passed 333, failed 0, not run 1
 
 ## Change summary
 
-- Added four synthetic end-to-end cases from intake and contract through issuance, booking, check-in deduction, retry, and checkout.
-- Confirmed the live Apps Script check-in and checkout functions are not connected to automatic deduction; production issuance and payment verification remain disconnected.
-- Used only local synthetic data and in-memory adapters; no external APIs or cloud data operations were performed.
-- Full automated opening for 2026-12-07 is NO-GO; a manual opening remains conditional on the 2026-12-05 freeze gate and owner approval.
+- Added a fail-closed partner payment policy plan, server-authoritative amount and discount evidence checks, duplicate/replay checks, and a contract-before-issuance gate.
+- Disabled the legacy browser payment confirmation UI, rejected mdMarkPassPaid boolean confirmation, and blocked legacy pass registration before storage when trusted authorization is not configured.
+- Added nine synthetic policy tests and a legacy endpoint guard test; all use synthetic identifiers and in-memory fixtures only.
+- No live authentication, payment, Tally, ERP, accounting, notification, cloud storage, or deployment operation was performed.
 
 ## Failure causes
 
@@ -37,13 +44,13 @@
 
 ## Remaining risks
 
-- Client-supplied payment confirmation has no authoritative payment evidence or trusted reviewer identity.
-- Automatic deduction coordinator is test-only and is not connected to the staff Apps Script check-in function.
-- Approved production catalogue durable issuance ledger and distributed idempotency are unresolved.
-- Backup recovery privacy and operational approvals remain open; manual opening requires owner approval.
+- Actual co-owner identities and trusted authenticator are not configured; operational payment confirmation and issuance remain blocked.
+- No approved product catalogue, discount evidence source, durable payment audit ledger, or cross-process idempotency store is connected.
+- The operational source code now fails closed but deployment was prohibited; the currently deployed script is unchanged and retains its prior behavior until separately approved remediation is deployed.
+- The evidence plan is PLAN_ONLY and must not be represented as a stored payment confirmation or issued pass.
 
 ## Recommended next work
 
-- Define trusted staff authentication and authoritative payment evidence before changing payment confirmation.
-- Verify persistent issuance and attendance adapters with cross-process idempotency in an approved isolated environment.
-- Complete the 2026-12-05 freeze checklist and approve or reject the documented manual fallback.
+- Approve and configure a trusted server authentication source and immutable identifiers for exactly the two business partners.
+- Approve the authoritative product and discount catalogue, evidence references, rounding rule, and durable audit/idempotency store.
+- After explicit isolated deployment/write approval, verify the authenticated flow and failure recovery without using real customer payment data.
