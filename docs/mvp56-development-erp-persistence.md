@@ -25,8 +25,7 @@ Sheets 자체에는 고유키 제약, compare-and-set, 다중 행/시트 트랜�
 - 로컬 ledger 집중 테스트: PASS.
 - 전체 CI와 기존 MVP 5.5 회귀: PASS.
 - 실제 개발 Tally 제출: 0.
-- 개발 Tally 읽기: 제한된 제출 ID 열 1회.
-- 개발 ERP Sheet 읽기: metadata, bounded values, cell metadata, Drive metadata 조회.
+- 클라우드 읽기: Google Sheets 5회(원본 및 대상 metadata, 제출 ID 열, 대상 empty range/cell metadata), Drive 파일 metadata 1회. 총 6회.
 - 개발 ERP Sheet 쓰기: 0. 연결 계정 편집 권한 미확인으로 중단.
 - 운영 Sheets/Tally/ERP/Drive 접근·변경: 0.
 - 실제 발급·회계·알림 및 서명 URL 요청: 0.
