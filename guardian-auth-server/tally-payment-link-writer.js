@@ -66,7 +66,7 @@ function createDevPaymentLinkWriter(ports = {}) {
           if (decision.status !== 'LINK_READY') return decision;
           const timestamp = now();
           if (typeof timestamp !== 'string' || !Number.isFinite(Date.parse(timestamp)) ||
-              !/^\\d{4}-\\d{2}-\\d{2}T/.test(timestamp))
+              !(/^[0-9]{4}-[0-9]{2}-[0-9]{2}T/.test(timestamp)))
             return failure('SERVER_TIME_INVALID');
           const row = [
             submission.submissionId, '', decision.applicationId,
