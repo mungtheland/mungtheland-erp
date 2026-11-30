@@ -27,6 +27,10 @@ function validatePaymentSubmissionLink({ submission, application, contract, exis
     return blocked('APPLICATION_CONTRACT_MISMATCH');
   if (sameSubmission.length === 1) {
     const prior = sameSubmission[0];
+    // Existing review rows are never appended a second time or silently promoted.
+    // A separate authenticated, conditional update is required to resolve them.
+    if (prior.status === 'NEEDS_REVIEW' && !prior.applicationId && !prior.contractId)
+      return blocked('EXISTING_REVIEW_REQUIRES_RESOLUTION');
     if (prior.applicationId === application.applicationId && prior.contractId === contract.contractId &&
         prior.status === 'LINKED')
       return Object.freeze({ status: 'REPLAY', writes: 0, paymentEligible: false });
