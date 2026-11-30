@@ -1,11 +1,11 @@
 # Codex work report
 
 - Step: auth-verifyidtoken-diag
-- Work time (KST): 2026-11-30T15:39:16.212+09:00
+- Work time (KST): 2026-11-30T16:32:13.132+09:00
 - Branch: feature/staff-attendance-desktop
-- Implementation commit: 0c36ea57113084356aad875f24c905ca3a875bc6
-- Implementation push: not-pushed
-- History: history/20261130T153916212-auth-verifyidtoken-diag-0c36ea571130.md
+- Implementation commit: 8e2e0cc375047efe619f5e9818a87f4a2b85258f
+- Implementation push: pushed
+- History: history/20261130T163213132-auth-verifyidtoken-diag-8e2e0cc37504.md
 
 ## Changed files
 
@@ -18,18 +18,21 @@
 
 | Command | Status | Passed | Failed | Not run |
 | --- | --- | ---: | ---: | ---: |
-| node --test guardian-auth-server/authenticate.test.js guardian-auth-server/partner-payment-authenticate.test.js guardian-auth-server/partner-payment-auth-http.test.js guardian-auth-server/partner-payment-login-flow.test.cjs guardian-auth-server/partner-payment-dev-server.test.js | executed | 39 | 0 | 0 |
+| node --test auth and partner login focused suite | executed | 39 | 0 | 0 |
 | npm.cmd run check | executed | 1 | 0 | 0 |
-| npm.cmd run test:ci | executed | 362 | 0 | 0 |
-| git diff --check | executed | 1 | 0 | 0 |
+| npm.cmd run test:ci | executed | 1 | 0 | 0 |
+| ADC principal exact identity verification | not run | 0 | 0 | 1 |
+| live Firebase token verification reproduction | not run | 0 | 0 | 1 |
 
-- Totals: passed 403, failed 0, not run 0
+- Totals: passed 41, failed 0, not run 2
 
 ## Change summary
 
-- Firebase Admin SDK verification errors now map to distinct safe codes for credential, permission, scope, API disabled, project, network, backend, and token claim failures.
-- Installed Firebase Admin SDK 14.5.0 source confirms verifyIdToken(token, true) verifies the token and then performs an Auth account lookup for disabled and revocation state.
-- This shell showed a default ADC file and no conflicting project environment setting; credential contents and identity were not read.
+- SERVICE_DISABLED was previously classified as a disabled API without checking its service name.
+- The classifier now identifies identitytoolkit.googleapis.com explicitly and marks other or absent service names as unknown.
+- Firebase Admin SDK 14.5.0 verifyIdToken with revocation checking performs an Auth account lookup through the Identity Toolkit accounts:lookup endpoint.
+- Read-only Service Usage inspection reports Identity Toolkit enabled; available OAuth scopes include cloud-platform and spreadsheets.
+- Server source pins the test project and uses application default credentials; exact live server principal could not be verified because account identity was unavailable without broader scope.
 
 ## Failure causes
 
@@ -37,9 +40,13 @@
 
 ## Remaining risks
 
-- No live token or Firebase Auth API request was made, so the actual ADC permission and backend response remain unverified.
-- The original failure cause can be confirmed only by restarting the development server and repeating the user-driven check to capture its safe code.
+- The running local server process may have inherited credentials different from the current shell; exact process credential identity remains unverified.
+- The current local OAuth identity could not be recovered through existing scopes; no additional consent was requested.
+- No real token verification request was replayed, so the original user-facing failure was not reproduced.
+- No Firebase, IAM, OAuth, project, or API settings were changed.
 
 ## Recommended next work
 
-- Restart the local development server, repeat the authentication check, and share only the diagnostic code and correlation ID.
+- If the error persists, inspect only the sanitized service-specific diagnostic after restarting the local development server with the intended existing ADC context.
+- If permissions or scopes must change, report the exact minimum change and obtain approval before modifying configuration.
+- Keep token verification and revocation checks enabled.
