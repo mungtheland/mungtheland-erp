@@ -5,21 +5,22 @@
 const DEV_FORM_ID = 'VpJWxM';
 const DEV_SPREADSHEET_ID = '1bnBBzAEOKxk_YnSKKMpCL5iBYLT9-I8Op51N8W37Z2k';
 const VALID_ID = /^[A-Za-z0-9._:-]{1,160}$/;
+const validId = value => typeof value === 'string' && VALID_ID.test(value);
 const blocked = reason => Object.freeze({ status: 'NEEDS_REVIEW', reason, writes: 0, paymentEligible: false });
 
 function validatePaymentSubmissionLink({ submission, application, contract, existingLinks } = {}) {
   if (!submission || submission.environment !== 'DEV' || submission.formId !== DEV_FORM_ID ||
-      submission.spreadsheetId !== DEV_SPREADSHEET_ID || !VALID_ID.test(submission.submissionId || ''))
+      submission.spreadsheetId !== DEV_SPREADSHEET_ID || !validId(submission.submissionId))
     return blocked('DEV_SOURCE_UNVERIFIED');
   if (!Array.isArray(existingLinks)) return blocked('LINK_HISTORY_UNAVAILABLE');
-  if (existingLinks.some(x => !x || typeof x !== 'object' || !VALID_ID.test(x.submissionId || '')))
+  if (existingLinks.some(x => !x || typeof x !== 'object' || !validId(x.submissionId)))
     return blocked('LINK_HISTORY_INVALID');
   const sameSubmission = existingLinks.filter(x => x.submissionId === submission.submissionId);
   if (sameSubmission.length > 1) return blocked('DUPLICATE_SUBMISSION_HISTORY');
-  if (!application || !VALID_ID.test(application.applicationId || '') ||
+  if (!application || !validId(application.applicationId) ||
       application.source !== 'TRUSTED_ERP' || application.status !== 'APPROVED')
     return blocked('APPLICATION_ID_UNVERIFIED');
-  if (!contract || !VALID_ID.test(contract.contractId || '') ||
+  if (!contract || !validId(contract.contractId) ||
       contract.source !== 'TRUSTED_ERP' || contract.applicationId !== application.applicationId ||
       contract.status !== 'SIGNED')
     return blocked('CONTRACT_ID_UNVERIFIED');
