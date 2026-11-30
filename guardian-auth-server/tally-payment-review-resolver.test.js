@@ -9,6 +9,7 @@ function fixture(options={}) {
  const state={rows:[row],writes:0};
  const ports={
   spreadsheetId:DEV_SPREADSHEET_ID,sheetName:SHEET_NAME,
+  atomicCompareAndSetVerified:true,distributedLockVerified:true,
   partnerSubjectIds:['owner-A','owner-B'],
   lock:{runExclusive:fn=>fn()},
   authenticate:async()=>options.unauthorized?{verified:false}:{verified:true,status:'active',role:'co-owner',subjectId:'owner-A'},
@@ -32,3 +33,13 @@ test('duplicate review rows block',async()=>{const f=fixture();f.state.rows.push
 test('already linked row is not overwritten',async()=>{const f=fixture();f.state.rows[0][6]='LINKED';assert.equal((await f.run()).reason,'ALREADY_LINKED_REQUIRES_SEPARATE_VERIFICATION');assert.equal(f.state.writes,0);});
 test('lost update response needs reconciliation',async()=>{const f=fixture({lostResponse:true});assert.equal((await f.run()).status,'NEEDS_RECONCILIATION');assert.equal(f.state.writes,1);});
 test('production source rejected',async()=>{const f=fixture();f.submission.formId='production';assert.equal((await f.run()).reason,'DEV_SOURCE_UNVERIFIED');assert.equal(f.state.writes,0);});
+
+test('rejects unverified atomicity or non-distributed locks',async()=>{
+ const f=fixture();
+ f.ports.atomicCompareAndSetVerified=false;
+ assert.equal((await createDevPaymentReviewResolver(f.ports).resolve({submission:f.submission,idToken:'synthetic-token'})).reason,'REVIEW_RESOLVER_NOT_CONFIGURED');
+ f.ports.atomicCompareAndSetVerified=true;
+ f.ports.distributedLockVerified=false;
+ assert.equal((await createDevPaymentReviewResolver(f.ports).resolve({submission:f.submission,idToken:'synthetic-token'})).reason,'REVIEW_RESOLVER_NOT_CONFIGURED');
+ assert.equal(f.state.writes,0);
+});
