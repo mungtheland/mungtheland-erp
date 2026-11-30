@@ -4,6 +4,34 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { readFile } = require('node:fs/promises');
 const { join } = require('node:path');
+const acorn = require('acorn');
+
+const FIREBASE_BROWSER_APIS = new Set([
+  'initializeApp', 'getAuth', 'onAuthStateChanged', 'signInWithEmailAndPassword',
+  'sendEmailVerification', 'signOut', 'reload'
+]);
+
+function findUndefinedFirebaseBrowserApis(html) {
+  const match = html.match(/<script\s+type="module">([\s\S]*?)<\/script>/i);
+  if (!match) throw new Error('Firebase login module not found');
+  const ast = acorn.parse(match[1], { ecmaVersion: 'latest', sourceType: 'module' });
+  const imported = new Set();
+  const identifiers = [];
+  function visit(node) {
+    if (!node || typeof node !== 'object') return;
+    if (node.type === 'ImportDeclaration' && /firebase-(?:app|auth)\.js$/.test(node.source.value)) {
+      for (const specifier of node.specifiers) imported.add(specifier.local.name);
+    }
+    if (node.type === 'Identifier' && FIREBASE_BROWSER_APIS.has(node.name)) identifiers.push(node.name);
+    for (const [key, value] of Object.entries(node)) {
+      if (key === 'start' || key === 'end') continue;
+      if (Array.isArray(value)) value.forEach(visit);
+      else if (value && typeof value === 'object') visit(value);
+    }
+  }
+  visit(ast);
+  return [...new Set(identifiers.filter(name => !imported.has(name)))].sort();
+}
 
 test('verification email is sent only for an authenticated, unverified user after an explicit call', async () => {
   const { sendVerificationEmail } = await import('./partner-payment-login-flow.mjs');
@@ -72,4 +100,12 @@ test('screen wires explicit email verification, state reload, forced token refre
   assert.ok(html.includes('/api/dev/partner-payment/auth-check'));
   assert.doesNotMatch(html, /console\.(?:log|info|error)\s*\(/);
   assert.doesNotMatch(html, /localStorage|sessionStorage/);
+});
+
+test('browser Firebase module has no unresolved SDK references and catches missing reload imports', async () => {
+  const html = await readFile(join(__dirname, 'partner-payment-dev-login.html'), 'utf8');
+  assert.deepEqual(findUndefinedFirebaseBrowserApis(html), []);
+  const withoutReloadImport = html.replace(/,reload(?=\}\s*from\s*['"]https:\/\/www\.gstatic\.com\/firebasejs\/)/, '');
+  assert.notEqual(withoutReloadImport, html, 'regression fixture must remove the reload import');
+  assert.deepEqual(findUndefinedFirebaseBrowserApis(withoutReloadImport), ['reload']);
 });
