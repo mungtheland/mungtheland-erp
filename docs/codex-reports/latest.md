@@ -1,33 +1,35 @@
 # Codex work report
 
-- Step: mvp-login-reload-import
-- Work time (KST): 2026-11-30T15:22:58.929+09:00
+- Step: auth-verifyidtoken-diag
+- Work time (KST): 2026-11-30T15:39:16.212+09:00
 - Branch: feature/staff-attendance-desktop
-- Implementation commit: 487d4d14bf0156ce48b84a796c88a8eaf48c5476
-- Implementation push: pushed
-- History: history/20261130T152258929-mvp-login-reload-import-487d4d14bf01.md
+- Implementation commit: 0c36ea57113084356aad875f24c905ca3a875bc6
+- Implementation push: not-pushed
+- History: history/20261130T153916212-auth-verifyidtoken-diag-0c36ea571130.md
 
 ## Changed files
 
-- guardian-auth-server/partner-payment-dev-login.html
+- guardian-auth-server/authenticate.js
+- guardian-auth-server/partner-payment-authenticate.test.js
+- guardian-auth-server/partner-payment-login-flow.mjs
 - guardian-auth-server/partner-payment-login-flow.test.cjs
 
 ## Tests
 
 | Command | Status | Passed | Failed | Not run |
 | --- | --- | ---: | ---: | ---: |
-| node --test guardian-auth-server/partner-payment-login-flow.test.cjs guardian-auth-server/partner-payment-dev-server.test.js | executed | 8 | 0 | 0 |
+| node --test guardian-auth-server/authenticate.test.js guardian-auth-server/partner-payment-authenticate.test.js guardian-auth-server/partner-payment-auth-http.test.js guardian-auth-server/partner-payment-login-flow.test.cjs guardian-auth-server/partner-payment-dev-server.test.js | executed | 39 | 0 | 0 |
 | npm.cmd run check | executed | 1 | 0 | 0 |
-| npm.cmd run test:ci | executed | 361 | 0 | 0 |
+| npm.cmd run test:ci | executed | 362 | 0 | 0 |
 | git diff --check | executed | 1 | 0 | 0 |
 
-- Totals: passed 371, failed 0, not run 0
+- Totals: passed 403, failed 0, not run 0
 
 ## Change summary
 
-- Imported Firebase Auth reload into the development login browser module.
-- Added an Acorn-based browser-module check that detects unresolved Firebase SDK references and proves the reload-import regression is caught.
-- Authentication policy and server authorization checks were unchanged.
+- Firebase Admin SDK verification errors now map to distinct safe codes for credential, permission, scope, API disabled, project, network, backend, and token claim failures.
+- Installed Firebase Admin SDK 14.5.0 source confirms verifyIdToken(token, true) verifies the token and then performs an Auth account lookup for disabled and revocation state.
+- This shell showed a default ADC file and no conflicting project environment setting; credential contents and identity were not read.
 
 ## Failure causes
 
@@ -35,9 +37,9 @@
 
 ## Remaining risks
 
-- No live Firebase session was run; browser module references and login helpers were validated locally with synthetic tests.
-- No operational deployment or real data changes were performed.
+- No live token or Firebase Auth API request was made, so the actual ADC permission and backend response remain unverified.
+- The original failure cause can be confirmed only by restarting the development server and repeating the user-driven check to capture its safe code.
 
 ## Recommended next work
 
-- Restart the local development server and repeat the user-driven login permission check.
+- Restart the local development server, repeat the authentication check, and share only the diagnostic code and correlation ID.
