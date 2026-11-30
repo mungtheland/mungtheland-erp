@@ -10,6 +10,11 @@ const {
   readPartnerSubjectIds
 } = require('./partner-payment-authenticate');
 const { createPartnerPaymentAuthCheckHandler } = require('./partner-payment-auth-http');
+const {
+  TARGET_SERVICE_ACCOUNT,
+  isSafeFirebaseAdminCredentialErrorCode,
+  createFirebaseAdminImpersonatedCredential
+} = require('./firebase-admin-impersonated-credential');
 
 const PROJECT_ID = 'mungtheland-guardian-test';
 
@@ -21,7 +26,12 @@ function validatePartnerPaymentDevServerConfig(env = process.env) {
   const port = env.MD_PARTNER_PAYMENT_PORT ? Number(env.MD_PARTNER_PAYMENT_PORT) : 8790;
   if (!Number.isInteger(port) || port < 1024 || port > 65535)
     throw Error('Partner development server port is invalid');
-  return Object.freeze({ projectId: PROJECT_ID, partnerSubjectIds, port });
+  return Object.freeze({
+    projectId: PROJECT_ID,
+    firebaseAdminServiceAccount: TARGET_SERVICE_ACCOUNT,
+    partnerSubjectIds,
+    port
+  });
 }
 
 function createPartnerPaymentDevServer({ port, authenticatePartnerPayment } = {}) {
@@ -75,9 +85,16 @@ function createPartnerPaymentDevServer({ port, authenticatePartnerPayment } = {}
 
 async function main() {
   const config = validatePartnerPaymentDevServerConfig(process.env);
-  const { initializeApp, applicationDefault, deleteApp } = require('firebase-admin/app');
+  const { initializeApp, deleteApp } = require('firebase-admin/app');
   const { getAuth } = require('firebase-admin/auth');
-  const app = initializeApp({ credential: applicationDefault(), projectId: config.projectId },
+  const firebaseCredential = await createFirebaseAdminImpersonatedCredential({
+    targetServiceAccount: config.firebaseAdminServiceAccount
+  });
+  // Probe service-account token acquisition before listening. This uses the
+  // existing user ADC only as the IAM impersonation source; it does not touch
+  // the Sheets client or its ADC credential instance.
+  await firebaseCredential.getAccessToken();
+  const app = initializeApp({ credential: firebaseCredential, projectId: config.projectId },
     'partner-payment-dev-' + randomUUID());
   const firebaseAuth = getAuth(app);
   const accountStore = createFirebasePartnerAccountStore({ firebaseAuth, partnerSubjectIds: config.partnerSubjectIds });
@@ -102,8 +119,10 @@ async function main() {
 }
 
 if (require.main === module) {
-  main().catch(() => {
-    process.stderr.write('Partner development server could not start. Check the local UID input, port, and existing Firebase Admin configuration.\n');
+  main().catch(error => {
+    const code = isSafeFirebaseAdminCredentialErrorCode(error?.code)
+      ? error.code : 'FIREBASE_ADMIN_IMPERSONATION_FAILED';
+    process.stderr.write(`[partner-login] startup ${code}\n`);
     process.exitCode = 1;
   });
 }

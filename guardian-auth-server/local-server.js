@@ -19,6 +19,11 @@ const {createStaffAttendanceService}=require('./staff-attendance');
 const {createIsolatedAttendanceStore}=require('./isolated-attendance-store');
 const {createFirestoreAttendanceStore}=require('./firestore-attendance-store');
 const {createIsolatedSheetsBookingRepository,TEST_SPREADSHEET_ID}=require('./isolated-sheets-bookings');
+const {
+ TARGET_SERVICE_ACCOUNT,
+ isSafeFirebaseAdminCredentialErrorCode,
+ createFirebaseAdminImpersonatedCredential
+}=require('./firebase-admin-impersonated-credential');
 const projectId='mungtheland-guardian-test';
 const attendanceDatabase='(default)';
 
@@ -56,8 +61,17 @@ async function main(){
  const uid=process.env.MD_TEST_GUARDIAN_UID;
  const email=process.env.MD_TEST_GUARDIAN_EMAIL;
  if(!uid||!email||!/^\S+@\S+\.\S+$/.test(email))throw Error('Explicit test UID and email are required');
- const app=initializeApp({credential:applicationDefault(),projectId});
- const firebaseAuth=getAuth(app);
+ // Auth uses a dedicated, keyless impersonated service identity. Sheets keeps
+ // its existing GoogleAuth/ADC path below; Firestore also retains its separate
+ // ADC app because the Auth-only service account has no Firestore permissions.
+ const authAppOptions={projectId};
+ if(!process.env.FIREBASE_AUTH_EMULATOR_HOST){
+  const firebaseCredential=await createFirebaseAdminImpersonatedCredential({targetServiceAccount:TARGET_SERVICE_ACCOUNT});
+  await firebaseCredential.getAccessToken();
+  authAppOptions.credential=firebaseCredential;
+ }
+ const authApp=initializeApp(authAppOptions,'guardian-test-auth-'+require('node:crypto').randomUUID());
+ const firebaseAuth=getAuth(authApp);
  const googleAuth=new google.auth.GoogleAuth({scopes:[arrivalWriteEnabled||attendancePersistEnabled?'https://www.googleapis.com/auth/spreadsheets':'https://www.googleapis.com/auth/spreadsheets.readonly']});
  const sheets=google.sheets({version:'v4',auth:googleAuth});
  // Optional second, independently authenticated test guardian for real cross-customer denial.
@@ -115,7 +129,8 @@ async function main(){
  let attendanceStore=null;
  if(firestoreEnabled){
   const {getFirestore}=require('firebase-admin/firestore');
-  const db=getFirestore(app,attendanceDatabase);
+  const firestoreApp=initializeApp({credential:applicationDefault(),projectId},'guardian-test-firestore-'+require('node:crypto').randomUUID());
+  const db=getFirestore(firestoreApp,attendanceDatabase);
   assertCloudAttendanceClient(db);
   attendanceStore=createFirestoreAttendanceStore({db,projectId});
  }else if(attendancePersistEnabled)attendanceStore=createIsolatedAttendanceStore({sheets,spreadsheetId:TEST_SPREADSHEET_ID});
@@ -202,5 +217,8 @@ async function main(){
   void handle(req,res).catch(()=>{if(!res.headersSent){res.writeHead(500,{'Cache-Control':'no-store'});}res.end();});
  }).listen(port,'127.0.0.1',()=>{process.stdout.write('Isolated guardian API listening on 127.0.0.1:'+port+'\n');process.stdout.write('Partner development login: http://localhost:'+port+'/partner-payment-login\n');});
 }
-if(require.main===module)main().catch(err=>{process.stderr.write('Local API startup failed: '+err.message+'\n');process.exitCode=1;});
+if(require.main===module)main().catch(err=>{
+ const code=isSafeFirebaseAdminCredentialErrorCode(err?.code)?err.code:'LOCAL_API_STARTUP_FAILED';
+ process.stderr.write('Local API startup failed: '+code+'\n');process.exitCode=1;
+});
 module.exports={main,readTestServerSettings,assertCloudAttendanceClient};

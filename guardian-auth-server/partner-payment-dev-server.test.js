@@ -8,13 +8,15 @@ const {
   validatePartnerPaymentDevServerConfig,
   createPartnerPaymentDevServer
 } = require('./partner-payment-dev-server');
+const { TARGET_SERVICE_ACCOUNT } = require('./firebase-admin-impersonated-credential');
 
 const ids = ['SYNTH-CO-OWNER-A', 'SYNTH-CO-OWNER-B'];
 const env = { MD_PAYMENT_PARTNER_SUBJECT_IDS: JSON.stringify(ids) };
 
 test('dedicated dev server pins the test Firebase project and requires exactly two partner subjects', () => {
   assert.deepEqual(validatePartnerPaymentDevServerConfig({ ...env, GOOGLE_CLOUD_PROJECT: PROJECT_ID }), {
-    projectId: PROJECT_ID, partnerSubjectIds: ids, port: 8790
+    projectId: PROJECT_ID, firebaseAdminServiceAccount: TARGET_SERVICE_ACCOUNT,
+    partnerSubjectIds: ids, port: 8790
   });
   assert.throws(() => validatePartnerPaymentDevServerConfig({ ...env, GOOGLE_CLOUD_PROJECT: 'production-project' }),
     /project mismatch/);
