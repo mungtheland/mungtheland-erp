@@ -12,7 +12,7 @@
 
 ## 구현
 
-`guardian-auth-server/partner-payment-authenticate.js`는 기존 Firebase Admin 검증기를 재사용하고 Google provider(`google.com`)만 허용한다. 서버 설정으로 정확히 두 개의 Firebase UID를 받아 allowlist 밖 UID를 거절한다. 서버 계정 저장소는 해당 UID의 `co-owner`, 활성 상태, 이메일 매핑을 제공해야 한다. 계정 저장소의 역할과 이메일은 검증된 UID로만 조회하며 요청 본문 값은 사용하지 않는다. 반환 principal은 `{verified, status, role, subjectId}`이며 결제 정책의 승인자 식별자로만 전달된다.
+`guardian-auth-server/partner-payment-authenticate.js`는 기존 Firebase Admin 검증기를 재사용하고 Google provider(`google.com`)와 Firebase 이메일·비밀번호 provider(`password`)를 허용한다. 다른 provider는 거절한다. 두 방식 모두 Admin SDK가 서명·issuer/audience·만료·폐기 여부를 검증하고, 기존 검증기가 이메일 인증 및 UID/subject 일치를 확인해야 한다. 서버 설정 `MD_PAYMENT_PARTNER_SUBJECT_IDS`는 JSON 배열 형식으로 정확히 두 개의 Firebase UID를 받아 allowlist 밖 UID를 거절한다. 실제 UID는 코드·저장소 설정에 넣지 않는다. 서버 계정 저장소는 해당 UID의 `co-owner`, 활성 상태, 검증된 이메일 매핑을 제공해야 한다. 계정 저장소의 역할과 이메일은 검증된 UID로만 조회하며 요청 본문 값은 사용하지 않는다. 반환 principal은 `{verified, status, role, subjectId}`이며 결제 정책의 승인자 식별자로만 전달된다.
 
 같은 모듈의 `createPartnerPaymentConfirmationPreflight`는 인증된 principal을 Issue #7 계획 함수에 연결한다. 신청 및 과거 결제 이력은 서버 읽기 포트에서 가져온다. 이 경로는 계획만 반환하고 쓰기 수는 0이다. HTTP 경로, 영속 저장소, 토큰 발급/Google OAuth 설정, 실제 계정 allowlist 설정은 추가하지 않았다.
 
@@ -21,12 +21,15 @@
 - 각 공동사업자는 별도 Google 로그인/Firebase UID를 사용해야 한다. UID와 계정 활성/역할 정보는 실제 사용자별 서버 계정 저장소에서 관리한다.
 - 계정 추가는 신원 확인과 관리자 승인 뒤 서버 매핑 및 두 UID allowlist를 함께 갱신하고, 변경을 감사 기록에 남기는 절차가 필요하다.
 - 권한 회수는 서버 매핑을 비활성화하고 allowlist에서 제거하며 Firebase refresh token 폐기/계정 비활성화를 수행해야 한다. 분실 계정은 즉시 동일 절차로 차단한 뒤 복구된 새 UID를 재승인한다.
+- 세 계정은 테스트/일반 직원 계정으로만 매핑하고 결제 allowlist에 포함하지 않는다. 합성 테스트는 총 다섯 사용자(공동사업자 2, 비승인 사용자 3)를 구성해 세 비승인 사용자의 거절을 검증한다. 이는 실제 프로젝트 계정 목록을 조회했다는 뜻이 아니다.
+- 실제 로그인 확인 절차: 개발 Firebase Web SDK에서 각 공동사업자가 자기 계정으로 이메일·비밀번호 로그인을 수행하고, UI가 ID token만 인증된 개발 API에 전달한다. 서버는 Firebase Admin `verifyIdToken(idToken, true)`와 서버 UID 매핑을 적용한다. API 응답은 principal과 계획 상태만 반환하며 토큰·이메일은 기록하지 않는다. 두 사용자 각각 승인 계획을 확인하고, 세 테스트 계정 및 변조 토큰은 거절되는지 확인한다. 비밀번호·ID token은 Codex 입력, 명령행 인자, 로그, 저장소 설정에 넣지 않는다.
+- 이 저장소에는 아직 이 결제 preflight를 호출하는 HTTP 경로 및 공동사업자용 로그인 화면이 없으므로 위 실제 브라우저 검증 절차는 준비 절차이며 현재 실행 불가다. 실제 Firebase 계정 로그인과 server mapping 검증은 BLOCKED다.
 - 실제 UID, 이메일, Firebase 프로젝트 내 공동사업자 계정 상태는 현재 설정에서 확인하지 않았고 코드·보고서에 넣지 않았다.
 - 두 공동사업자의 전역 ERP 관리자 역할은 이번 모듈에서 구현하지 않는다. 모듈은 결제 확인 권한만 판정한다.
 - 상품 카탈로그, 결제 증빙의 영속 원장, 이용권 발급과 출석 차감은 기존대로 별도 BLOCKED 경계다.
 
 ## 검증 상태
 
-합성 테스트는 두 allowlisted Google-provider UID, 위조/폐기/만료/잘못된 project·issuer·subject·이메일, 비공동사업자, 비활성 계정, 잘못된 역할, 클라이언트 actor 위조, 서버 신청/이력 포트 장애를 검증한다. 모든 성공 결과는 `PLAN_ONLY` 및 `writes: 0`이며 실패는 `BLOCKED`다.
+합성 테스트는 두 allowlisted Google/password-provider UID, 위조/폐기/만료/잘못된 project·issuer·subject·이메일, 다른 세 사용자, 비공동사업자, 비활성 계정, 잘못된 역할, 클라이언트 actor 위조, 서버 신청/이력 포트 장애를 검증한다. 모든 성공 결과는 `PLAN_ONLY` 및 `writes: 0`이며 실패는 `BLOCKED`다.
 
 실제 Google 로그인, Firebase provider 설정, 개별 계정 프로비저닝, 앱 배포 설정은 외부에서 확인하지 않았다. 그러므로 실제 결제 승인자 인증과 운영 사용 준비는 BLOCKED다.

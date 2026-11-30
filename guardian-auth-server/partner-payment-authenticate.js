@@ -2,11 +2,23 @@
 
 const { createGuardianAuthenticator } = require('./authenticate');
 const { createPartnerPaymentConfirmationPlan } = require('./partner-payment-security');
+const PARTNER_ALLOWLIST_ENV = 'MD_PAYMENT_PARTNER_SUBJECT_IDS';
+const ALLOWED_SIGN_IN_PROVIDERS = new Set(['google.com', 'password']);
 
 function validPartnerSubjectIds(ids) {
   return Array.isArray(ids) && ids.length === 2 &&
     ids.every(id => typeof id === 'string' && /^[A-Za-z0-9._:-]{1,160}$/.test(id)) &&
     new Set(ids).size === 2;
+}
+
+/** Read a JSON array of exactly two Firebase UIDs from server environment. */
+function readPartnerSubjectIds(env = process.env) {
+  let ids;
+  try { ids = JSON.parse(env?.[PARTNER_ALLOWLIST_ENV] || ''); }
+  catch (_) { throw Error('Partner payment authentication configuration is invalid'); }
+  if (!validPartnerSubjectIds(ids))
+    throw Error('Partner payment authentication configuration is invalid');
+  return Object.freeze([...ids]);
 }
 
 /**
@@ -23,16 +35,17 @@ function createPartnerPaymentAuthenticator({
   if (!accountStore || typeof accountStore.findByFirebaseUid !== 'function')
     throw Error('Trusted partner account store required');
   const allowed = Object.freeze([...partnerSubjectIds]);
-  const googleOnlyFirebaseAuth = {
+  const approvedProviderFirebaseAuth = {
     verifyIdToken: async (idToken, checkRevoked) => {
       const claims = await firebaseAuth.verifyIdToken(idToken, checkRevoked);
-      if (claims?.firebase?.sign_in_provider !== 'google.com') throw Error('Authentication failed');
+      if (!ALLOWED_SIGN_IN_PROVIDERS.has(claims?.firebase?.sign_in_provider))
+        throw Error('Authentication failed');
       return claims;
     }
   };
 
   const verify = createGuardianAuthenticator({
-    firebaseAuth: googleOnlyFirebaseAuth,
+    firebaseAuth: approvedProviderFirebaseAuth,
     projectId,
     onDiagnostic,
     accountStore: {
@@ -57,6 +70,12 @@ function createPartnerPaymentAuthenticator({
       subjectId: principal.firebaseUid
     });
   };
+}
+
+/** Server bootstrap convenience; the actual IDs stay in process environment. */
+function createPartnerPaymentAuthenticatorFromEnvironment({ firebaseAuth, accountStore, projectId, env, onDiagnostic } = {}) {
+  const partnerSubjectIds = readPartnerSubjectIds(env);
+  return createPartnerPaymentAuthenticator({ firebaseAuth, accountStore, projectId, partnerSubjectIds, onDiagnostic });
 }
 
 /**
@@ -104,6 +123,8 @@ function createPartnerPaymentConfirmationPreflight({
 
 module.exports = {
   createPartnerPaymentAuthenticator,
+  createPartnerPaymentAuthenticatorFromEnvironment,
   createPartnerPaymentConfirmationPreflight,
+  readPartnerSubjectIds,
   validPartnerSubjectIds
 };

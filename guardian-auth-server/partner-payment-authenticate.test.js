@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
   createPartnerPaymentAuthenticator,
+  createPartnerPaymentAuthenticatorFromEnvironment,
   createPartnerPaymentConfirmationPreflight
 } = require('./partner-payment-authenticate');
 
@@ -12,6 +13,7 @@ const projectId = 'synthetic-firebase-project';
 const tokenA = 'synthetic-token-a-' + 'x'.repeat(120);
 const tokenB = 'synthetic-token-b-' + 'x'.repeat(120);
 const outsiderToken = 'synthetic-token-outsider-' + 'x'.repeat(120);
+const nonPartnerUids = ['SYNTH-TEST-ACCOUNT-3', 'SYNTH-TEST-ACCOUNT-4', 'SYNTH-TEST-ACCOUNT-5'];
 
 function claims(uid, overrides = {}) {
   return {
@@ -31,7 +33,10 @@ function setup({ disabled = [], overrides = {} } = {}) {
   const tokens = new Map([
     [tokenA, claims(partners[0], overrides[partners[0]])],
     [tokenB, claims(partners[1], overrides[partners[1]])],
-    [outsiderToken, claims('SYNTH-FIREBASE-UID-OTHER')]
+    [outsiderToken, claims(nonPartnerUids[0])],
+    ...nonPartnerUids.slice(1).map((uid, index) => [
+      `synthetic-nonpartner-token-${index}-` + 'x'.repeat(120), claims(uid)
+    ])
   ]);
   const verifyCalls = [];
   const firebaseAuth = {
@@ -44,10 +49,10 @@ function setup({ disabled = [], overrides = {} } = {}) {
       return tokens.get(token);
     }
   };
-  const records = new Map(partners.map(uid => [uid, {
+  const records = new Map([...partners, ...nonPartnerUids].map(uid => [uid, {
     partnerSubjectId: uid,
     email: `${uid.toLowerCase()}@example.invalid`,
-    role: 'co-owner',
+    role: partners.includes(uid) ? 'co-owner' : 'staff',
     status: disabled.includes(uid) ? 'revoked' : 'active'
   }]));
   const accountStore = { async findByFirebaseUid(uid) { return records.get(uid) || null; } };
@@ -67,6 +72,40 @@ test('only the two independently authenticated, active co-owner UIDs receive tru
   assert.deepEqual(verifyCalls, [{ tokenKnown: true, checkRevoked: true }, { tokenKnown: true, checkRevoked: true }]);
 });
 
+test('Firebase password-provider login is supported while other providers remain denied', async () => {
+  const passwordLogin = setup({ overrides: {
+    [partners[0]]: { firebase: { sign_in_provider: 'password' } }
+  } });
+  assert.equal((await passwordLogin.authenticate(tokenA)).subjectId, partners[0]);
+
+  const unsupported = setup({ overrides: {
+    [partners[0]]: { firebase: { sign_in_provider: 'phone' } }
+  } });
+  await assert.rejects(unsupported.authenticate(tokenA), /Authentication failed/);
+});
+
+test('environment mapping requires exactly two unique server-only subject IDs and composes the authenticator', async () => {
+  const good = { MD_PAYMENT_PARTNER_SUBJECT_IDS: JSON.stringify(partners) };
+  const base = setup();
+  const authenticate = createPartnerPaymentAuthenticatorFromEnvironment({
+    firebaseAuth: { verifyIdToken: async () => claims(partners[0], { firebase: { sign_in_provider: 'password' } }) },
+    accountStore: base.accountStore,
+    projectId,
+    env: good
+  });
+  assert.equal((await authenticate(tokenA)).subjectId, partners[0]);
+  for (const env of [
+    {},
+    { MD_PAYMENT_PARTNER_SUBJECT_IDS: 'not-json' },
+    { MD_PAYMENT_PARTNER_SUBJECT_IDS: JSON.stringify([partners[0]]) },
+    { MD_PAYMENT_PARTNER_SUBJECT_IDS: JSON.stringify([partners[0], partners[0]]) }
+  ]) {
+    assert.throws(() => createPartnerPaymentAuthenticatorFromEnvironment({
+      firebaseAuth: { verifyIdToken() {} }, accountStore: base.accountStore, projectId, env
+    }), /configuration is invalid/);
+  }
+});
+
 test('missing, forged, expired, wrong-project, mismatched-subject, unverified-email, and revoked tokens fail closed', async () => {
   const { authenticate } = setup({ overrides: {
     [partners[0]]: { exp: 1 },
@@ -84,8 +123,6 @@ test('missing, forged, expired, wrong-project, mismatched-subject, unverified-em
   } });
   await assert.rejects(malformed.authenticate(tokenA), /Authentication failed/);
   await assert.rejects(malformed.authenticate(tokenB), /Authentication failed/);
-  const nonGoogle = setup({ overrides: { [partners[0]]: { firebase: { sign_in_provider: 'password' } } } });
-  await assert.rejects(nonGoogle.authenticate(tokenA), /Authentication failed/);
 });
 
 test('revoked server account and accounts not assigned co-owner role are denied', async () => {
@@ -99,6 +136,15 @@ test('revoked server account and accounts not assigned co-owner role are denied'
     verifyIdToken: async () => claims(partners[0])
   }, accountStore: wrongRole.accountStore, projectId, partnerSubjectIds: partners });
   await assert.rejects(auth(tokenA), /Authentication failed/);
+});
+
+test('all three non-partner test accounts are denied even though they exist in the server account store', async () => {
+  const { authenticate, accountStore } = setup();
+  for (const [index, uid] of nonPartnerUids.entries()) {
+    assert.ok(await accountStore.findByFirebaseUid(uid));
+    const token = index === 0 ? outsiderToken : `synthetic-nonpartner-token-${index - 1}-` + 'x'.repeat(120);
+    await assert.rejects(authenticate(token), /Authentication failed/);
+  }
 });
 
 test('missing, duplicate, malformed partner allowlists and missing trusted store are rejected at construction', () => {
