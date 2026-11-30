@@ -6,24 +6,34 @@ const intake={spreadsheetId:DEV_INTAKE_SHEET_ID,sheetName:'시트1',headers:['Su
 const review={spreadsheetId:DEV_PAYMENT_SHEET_ID,sheetName:'DEV_ID_연결검토',
  headers:['sourceSubmissionId','paymentRequestId','applicationId','contractId','productId','catalogVersion','linkStatus','reviewReason','updatedAtServer'],
  rows:[['xVG4R95','','','','','','NEEDS_REVIEW','','']]};
-test('real DEV fixture stays blocked without an exact intake submission',()=>{
+test('distinct form IDs are expected; explicit trusted cross-form mapping is required',()=>{
  const result=auditDevPaymentSubmissionMapping({intake,review});
  assert.equal(result.status,'READ_ONLY_AUDIT');
- assert.equal(result.findings[0].reason,'NO_EXACT_INTAKE_SUBMISSION_MATCH');
- assert.equal(result.findings[0].intakeMatches,0);
+ assert.equal(result.intakeSubmissionCount,2);
+ assert.equal(result.findings[0].paymentSubmissionId,'xVG4R95');
+ assert.equal(result.findings[0].intakeSubmissionId,null);
+ assert.equal(result.findings[0].reason,'EXPLICIT_TRUSTED_CROSS_FORM_MAPPING_REQUIRED');
  assert.equal(result.writes,0);
  assert.equal(result.paymentEligible,false);
 });
-test('even exact matching IDs do not establish a trusted ERP contract',()=>{
+test('matching IDs across forms do not establish a trusted link',()=>{
  const result=auditDevPaymentSubmissionMapping({intake:{...intake,rows:[['xVG4R95']]},review});
- assert.equal(result.findings[0].reason,'EXACT_SUBMISSION_MATCH_NOT_SUFFICIENT_FOR_ERP_CONTRACT_LINK');
+ assert.equal(result.findings[0].reason,'EXPLICIT_TRUSTED_CROSS_FORM_MAPPING_REQUIRED');
  assert.equal(result.findings[0].status,'NEEDS_REVIEW');
 });
 test('unknown spreadsheet is blocked',()=>{
  const result=auditDevPaymentSubmissionMapping({intake:{...intake,spreadsheetId:'other'},review});
- assert.equal(result.status,'BLOCKED');assert.equal(result.writes,0);
+ assert.equal(result.status,'BLOCKED');
 });
 test('changed review schema is blocked',()=>{
  const result=auditDevPaymentSubmissionMapping({intake,review:{...review,headers:['other']}});
  assert.equal(result.status,'BLOCKED');
+});
+test('duplicate intake submissions are blocked',()=>{
+ const result=auditDevPaymentSubmissionMapping({intake:{...intake,rows:[['4aZj0ZA'],['4aZj0ZA']]},review});
+ assert.equal(result.reason,'DUPLICATE_SOURCE_SUBMISSION_ID');
+});
+test('duplicate payment submissions are blocked',()=>{
+ const result=auditDevPaymentSubmissionMapping({intake,review:{...review,rows:[review.rows[0],review.rows[0]]}});
+ assert.equal(result.reason,'DUPLICATE_SOURCE_SUBMISSION_ID');
 });
