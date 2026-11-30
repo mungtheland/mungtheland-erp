@@ -1,0 +1,16 @@
+'use strict';
+// DEV-only composition root. Never exposes tokens or issues payment approvals.
+const {createDevIntakeLinkService}=require('./tally-payment-intake-link-token');
+const {createDevLinkTokenGenerator}=require('./tally-payment-intake-token-crypto');
+const {createDevFileTokenStore}=require('./tally-payment-intake-token-file-store');
+function createDevIntakeLinkRuntime({privateDirectory,authenticate,allowedSubjectIds}={}){
+ if(typeof authenticate!=='function')throw Error('TRUSTED_AUTHENTICATOR_REQUIRED');
+ const store=createDevFileTokenStore({directory:privateDirectory});
+ return createDevIntakeLinkService({
+  generateToken:createDevLinkTokenGenerator(),
+  storeTokenOnce:store.storeTokenOnce,
+  lookupToken:store.lookupToken,
+  authenticate,allowedSubjectIds
+ });
+}
+module.exports={createDevIntakeLinkRuntime};
