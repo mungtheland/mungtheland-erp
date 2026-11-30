@@ -322,19 +322,20 @@ test('Firebase Admin account lookup errors are mapped to safe non-secret diagnos
   }
 });
 
-test('Firebase Auth backend details distinguish disabled API, missing OAuth scope, and IAM denial without echoing detail', async () => {
+test('Firebase Auth backend details identify only the disabled Identity Toolkit API and never echo service metadata', async () => {
   const rawSensitive = 'private@example.invalid SYNTH-UID oauth-access-token';
-  for (const [reason, expected] of [
-    ['SERVICE_DISABLED', 'AUTH_SERVER_API_DISABLED'],
-    ['ACCESS_TOKEN_SCOPE_INSUFFICIENT', 'AUTH_SERVER_SCOPE_INSUFFICIENT'],
-    ['IAM_PERMISSION_DENIED', 'AUTH_SERVER_PERMISSION_DENIED']
+  for (const [reason, service, expected] of [
+    ['SERVICE_DISABLED', 'identitytoolkit.googleapis.com', 'AUTH_IDENTITY_TOOLKIT_API_DISABLED'],
+    ['SERVICE_DISABLED', 'some-other.googleapis.com', 'AUTH_SERVER_API_DISABLED_UNKNOWN'],
+    ['SERVICE_DISABLED', undefined, 'AUTH_SERVER_API_DISABLED_UNKNOWN'],
+    ['ACCESS_TOKEN_SCOPE_INSUFFICIENT', 'identitytoolkit.googleapis.com', 'AUTH_SERVER_SCOPE_INSUFFICIENT'],
+    ['IAM_PERMISSION_DENIED', 'identitytoolkit.googleapis.com', 'AUTH_SERVER_PERMISSION_DENIED']
   ]) {
     const diagnosticCodes = [];
     const adminError = Error(rawSensitive);
     adminError.code = 'auth/internal-error';
-    adminError.httpResponse = { status: 403, data: { error: { details: [{ reason, metadata: {
-      service: 'identitytoolkit.googleapis.com', detail: rawSensitive
-    } }] } } };
+    const metadata = service ? { service, detail: rawSensitive } : { detail: rawSensitive };
+    adminError.httpResponse = { status: 403, data: { error: { details: [{ reason, metadata }] } } };
     const authenticate = createPartnerPaymentAuthenticator({
       firebaseAuth: { verifyIdToken: async () => { throw adminError; } },
       accountStore: { async findByFirebaseUid() { return null; } }, projectId,
@@ -342,7 +343,7 @@ test('Firebase Auth backend details distinguish disabled API, missing OAuth scop
     });
     await assert.rejects(authenticate(tokenA), error => error.code === expected &&
       error.message === 'Authentication failed' &&
-      !/private@example|SYNTH-UID|oauth-access-token|identitytoolkit\.googleapis/.test(JSON.stringify(error)));
+      !/private@example|SYNTH-UID|oauth-access-token|identitytoolkit\.googleapis|some-other\.googleapis/.test(JSON.stringify(error)));
     assert.deepEqual(diagnosticCodes, [expected]);
   }
 });

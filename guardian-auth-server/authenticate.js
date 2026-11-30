@@ -10,6 +10,7 @@ const AUTH_FAILURE_CODES=Object.freeze([
  'PARTNER_ACCOUNT_MAPPING_INVALID','PARTNER_AUTH_NOT_CONFIGURED','CO_OWNER_PERMISSION_REQUIRED','AUTH_TOKEN_REQUIRED',
  'AUTH_REQUEST_FORMAT_INVALID',
  'AUTH_SERVER_PERMISSION_DENIED','AUTH_SERVER_SCOPE_INSUFFICIENT','AUTH_SERVER_API_DISABLED',
+ 'AUTH_IDENTITY_TOOLKIT_API_DISABLED','AUTH_SERVER_API_DISABLED_UNKNOWN',
  'AUTH_SERVER_CREDENTIALS_UNAVAILABLE','AUTH_SERVER_PROJECT_NOT_FOUND','AUTH_BACKEND_TIMEOUT',
  'AUTH_BACKEND_UNAVAILABLE','AUTH_BACKEND_ERROR','AUTHENTICATION_FAILED'
 ]);
@@ -24,7 +25,14 @@ function adminAuthReason(error){
  if(!Array.isArray(details))return null;
  for(const detail of details.slice(0,20)){
   const reason=detail&&typeof detail==='object'?detail.reason:null;
-  if(reason==='SERVICE_DISABLED')return 'AUTH_SERVER_API_DISABLED';
+  if(reason==='SERVICE_DISABLED'){
+   const service=detail?.metadata&&typeof detail.metadata==='object'?detail.metadata.service:null;
+   // Firebase Admin's checkRevoked=true path calls accounts:lookup on
+   // identitytoolkit.googleapis.com. Never label another/unknown service as
+   // Identity Toolkit being disabled.
+   return service==='identitytoolkit.googleapis.com'
+    ?'AUTH_IDENTITY_TOOLKIT_API_DISABLED':'AUTH_SERVER_API_DISABLED_UNKNOWN';
+  }
   if(reason==='ACCESS_TOKEN_SCOPE_INSUFFICIENT')return 'AUTH_SERVER_SCOPE_INSUFFICIENT';
   if(reason==='IAM_PERMISSION_DENIED')return 'AUTH_SERVER_PERMISSION_DENIED';
  }
