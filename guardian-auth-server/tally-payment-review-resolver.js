@@ -3,6 +3,7 @@
 const { DEV_FORM_ID, DEV_SPREADSHEET_ID } = require('./tally-payment-link-preflight');
 const { SHEET_NAME, HEADERS } = require('./tally-payment-link-writer');
 const ID = /^[A-Za-z0-9._:-]{1,160}$/;
+const validId = value => typeof value === 'string' && ID.test(value);
 const fail = reason => Object.freeze({ status: 'NEEDS_REVIEW', reason, writes: 0, paymentEligible: false });
 const iso = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(value) && Number.isFinite(Date.parse(value));
 
@@ -16,17 +17,21 @@ const iso = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2
 function createDevPaymentReviewResolver(ports = {}) {
   const { spreadsheetId, sheetName, lock, readSnapshot, updateRowIfUnchanged,
     loadApplication, loadContract, authenticate, partnerSubjectIds, now } = ports;
-  const ready = spreadsheetId === DEV_SPREADSHEET_ID && sheetName === SHEET_NAME &&
+  // Google Sheets values.update is NOT an atomic compare-and-set operation.
+  // Require an independently implemented atomic CAS and distributed lock.
+  const ready = ports.atomicCompareAndSetVerified === true &&
+    ports.distributedLockVerified === true &&
+    spreadsheetId === DEV_SPREADSHEET_ID && sheetName === SHEET_NAME &&
     lock && typeof lock.runExclusive === 'function' &&
     [readSnapshot, updateRowIfUnchanged, loadApplication, loadContract, authenticate, now]
       .every(x => typeof x === 'function') &&
     Array.isArray(partnerSubjectIds) && partnerSubjectIds.length === 2 &&
-    new Set(partnerSubjectIds).size === 2 && partnerSubjectIds.every(x => ID.test(x));
+    new Set(partnerSubjectIds).size === 2 && partnerSubjectIds.every(validId);
 
   async function resolve({ submission, idToken } = {}) {
     if (!ready) return fail('REVIEW_RESOLVER_NOT_CONFIGURED');
     if (!submission || submission.environment !== 'DEV' || submission.formId !== DEV_FORM_ID ||
-      submission.spreadsheetId !== DEV_SPREADSHEET_ID || !ID.test(submission.submissionId || ''))
+      submission.spreadsheetId !== DEV_SPREADSHEET_ID || !validId(submission.submissionId))
       return fail('DEV_SOURCE_UNVERIFIED');
     if (typeof idToken !== 'string' || !idToken) return fail('TRUSTED_AUTHENTICATION_REQUIRED');
     let principal;
@@ -56,9 +61,9 @@ function createDevPaymentReviewResolver(ports = {}) {
           application = await loadApplication(submission.submissionId);
           contract = application?.applicationId ? await loadContract(application.applicationId) : null;
           if (!application || application.source !== 'TRUSTED_ERP' ||
-            application.status !== 'APPROVED' || !ID.test(application.applicationId || '') ||
+            application.status !== 'APPROVED' || !validId(application.applicationId) ||
             !contract || contract.source !== 'TRUSTED_ERP' || contract.status !== 'SIGNED' ||
-            !ID.test(contract.contractId || '') || contract.applicationId !== application.applicationId ||
+            !validId(contract.contractId) || contract.applicationId !== application.applicationId ||
             application.contractId !== contract.contractId)
             return fail('ERP_APPLICATION_CONTRACT_UNVERIFIED');
           if (snapshot.rows.some((other,i) => i !== index && Array.isArray(other) &&
