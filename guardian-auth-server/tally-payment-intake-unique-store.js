@@ -14,7 +14,10 @@ function createDevUniqueIntakeTokenStore({directory}={}){
  const intakeFile=i=>path.join(directory,'intake-'+digest(i)+'.json');
  async function safeDir(){
   const s=await fs.lstat(directory);
-  return s.isDirectory()&&(s.mode&0o077)===0;
+  // Windows NTFS permissions are ACL-based: fs.stat().mode is not a POSIX ACL check.
+  // Require a real directory (lstat rejects symlinks); restrict access to the
+  // DEV directory via Windows ACLs at deployment. POSIX retains mode 0700.
+  return s.isDirectory()&&(process.platform==='win32'||(s.mode&0o077)===0);
  }
  async function writeExclusive(file,body){
   const h=await fs.open(file,'wx',0o600);
