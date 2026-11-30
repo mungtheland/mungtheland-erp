@@ -1,42 +1,40 @@
 # Codex work report
 
-- Step: issue9-login-readiness
-- Work time (KST): 2026-11-30T14:41:02.134+09:00
+- Step: issue10-auth-diagnostics
+- Work time (KST): 2026-11-30T15:03:24.199+09:00
 - Branch: feature/staff-attendance-desktop
-- Implementation commit: 69bd29b3e2f32b1cdcd11127dd4aa7c04f631713
+- Implementation commit: 497ce0e79db4f66a02b071fa03ee1425cb2d9e78
 - Implementation push: pushed
-- History: history/20261130T144102134-issue9-login-readiness-69bd29b3e2f3.md
+- History: history/20261130T150324199-issue10-auth-diagnostics-497ce0e79db4.md
 
 ## Changed files
 
-- docs/issue-9-login-readiness.md
+- guardian-auth-server/authenticate.js
+- guardian-auth-server/partner-payment-auth-http.js
+- guardian-auth-server/partner-payment-auth-http.test.js
+- guardian-auth-server/partner-payment-authenticate.js
+- guardian-auth-server/partner-payment-authenticate.test.js
+- guardian-auth-server/partner-payment-dev-login.html
 - guardian-auth-server/partner-payment-dev-server.js
-- guardian-auth-server/partner-payment-dev-server.test.js
-- package.json
-- scripts/start-partner-payment-dev-login.ps1
+- guardian-auth-server/partner-payment-login-flow.mjs
+- guardian-auth-server/partner-payment-login-flow.test.cjs
 
 ## Tests
 
 | Command | Status | Passed | Failed | Not run |
 | --- | --- | ---: | ---: | ---: |
-| node --test login readiness unit tests | executed | 20 | 0 | 0 |
-| npm.cmd run test:ci | executed | 351 | 0 | 0 |
+| node --test guardian-auth-server/authenticate.test.js guardian-auth-server/partner-payment-authenticate.test.js guardian-auth-server/partner-payment-auth-http.test.js guardian-auth-server/partner-payment-login-flow.test.cjs guardian-auth-server/partner-payment-dev-server.test.js | executed | 37 | 0 | 0 |
 | npm.cmd run check | executed | 1 | 0 | 0 |
-| node syntax check | executed | 1 | 0 | 0 |
-| PowerShell launcher parser validation | executed | 1 | 0 | 0 |
+| npm.cmd run test:ci | executed | 360 | 0 | 0 |
 | git diff --check | executed | 1 | 0 | 0 |
-| No Firebase API, email, login, or cloud write calls | executed | 1 | 0 | 0 |
-| Actual partner login and verification email | not run | 0 | 0 | 1 |
-| scripts/New-CodexReport.ps1 -Mode Validate | executed | 1 | 0 | 0 |
-| scripts/Test-CodexReport.ps1 | executed | 24 | 0 | 0 |
 
-- Totals: passed 401, failed 0, not run 1
+- Totals: passed 399, failed 0, not run 0
 
 ## Change summary
 
-- Added the isolated loopback login server for the Firebase test project.
-- Added a masked local launcher that temporarily passes two subject IDs in process environment and restores previous values when stopped.
-- Firebase Admin SDK initialization and configuration validation completed locally without token issuance or API calls.
+- Firebase verification, claim, account lookup, and allowlist failures now map to fixed diagnostic codes.
+- Detailed codes and correlation IDs are exposed only to loopback development auth-check requests.
+- Email verification, revoked-token checks, the two-subject allowlist, and no-write behavior remain enforced.
 
 ## Failure causes
 
@@ -44,12 +42,9 @@
 
 ## Remaining risks
 
-- No partner subject allowlist is set; server is prepared but not running until the user enters both IDs locally.
-- ADC provider initialization was checked without issuing a token or calling Firebase APIs. Actual credentials, account existence, active state, and email verification are not verified.
-- The claimed five-account population and partner mappings were not independently queried. No login or email was performed.
-- Payment persistence, issuance, deduction, and deployment remain disabled.
+- The original live failure cause is not confirmed until the user repeats the check after restarting the development server.
+- No real login, email send, Firebase call, cloud data write, or deployment was performed.
 
 ## Recommended next work
 
-- Run scripts/start-partner-payment-dev-login.ps1 from the repository root, enter both IDs at the masked prompts, and use the printed localhost login URL. Stop with Ctrl+C.
-- Each co-owner should manually sign in, request a verification email, follow its link, refresh the account state and token, and confirm authorization; verify a non-partner account is denied. Do not store or share credentials.
+- Restart the loopback development server and repeat the user-driven check once, then share only the safe diagnostic code and correlation ID.
