@@ -11,7 +11,7 @@ const fail=reason=>Object.freeze({status:'NEEDS_REVIEW',reason,writes:0,paymentE
 function createDevPaymentReviewPreflight(ports={}){
  const {spreadsheetId,sheetName,authenticate,partnerSubjectIds,readSnapshot,loadApplication,loadContract,inspectCrossFormMapping}=ports;
  const ready=spreadsheetId===DEV_SPREADSHEET_ID&&sheetName===SHEET_NAME&&
-  [authenticate,readSnapshot,loadApplication,loadContract].every(x=>typeof x==='function')&&
+  [authenticate,readSnapshot,loadApplication,loadContract,inspectCrossFormMapping].every(x=>typeof x==='function')&&
   Array.isArray(partnerSubjectIds)&&partnerSubjectIds.length===2&&
   new Set(partnerSubjectIds).size===2&&partnerSubjectIds.every(valid);
  return Object.freeze({async inspect({submission,idToken}={}){
@@ -45,6 +45,7 @@ function createDevPaymentReviewPreflight(ports={}){
     !valid(app.applicationId)||!valid(app.contractId)||
     app.sourceSubmissionId!==submission.submissionId||
     app.submissionMappingVerified!==true||
+    app.intakeSubmissionId!==mapping.intakeSubmissionId||
     app.applicationId!==mapping.applicationId||app.contractId!==mapping.contractId||
     !contract||
     contract.source!=='TRUSTED_ERP'||contract.status!=='SIGNED'||
