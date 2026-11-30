@@ -36,7 +36,9 @@ function createDevPaymentReviewPreflight(ports={}){
    const app=await loadApplication(submission.submissionId);
    const contract=app&&valid(app.applicationId)?await loadContract(app.applicationId):null;
    if(!app||app.source!=='TRUSTED_ERP'||app.status!=='APPROVED'||
-    !valid(app.applicationId)||!valid(app.contractId)||!contract||
+    !valid(app.applicationId)||!valid(app.contractId)||
+    app.sourceSubmissionId!==submission.submissionId||
+    app.submissionMappingVerified!==true||!contract||
     contract.source!=='TRUSTED_ERP'||contract.status!=='SIGNED'||
     !valid(contract.contractId)||contract.applicationId!==app.applicationId||
     contract.contractId!==app.contractId)return fail('ERP_APPLICATION_CONTRACT_UNVERIFIED');
