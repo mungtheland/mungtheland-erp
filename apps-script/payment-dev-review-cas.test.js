@@ -57,3 +57,22 @@ test('lock failure prevents mutation',()=>{
  assert.throws(()=>f.sandbox.paymentDevCasRow_(f.request),/LOCK_UNAVAILABLE/);
  assert.equal(f.state.writes,0);
 });
+
+test('duplicate submission prevents mutation',()=>{
+ const f=fixture();
+ f.state.rows.push(['xVG4R95','','','','','','NEEDS_REVIEW','','']);
+ assert.throws(()=>f.sandbox.paymentDevCasRow_(f.request),/DUPLICATE_SUBMISSION/);
+ assert.equal(f.state.writes,0);
+});
+test('readiness detects modified review status without writing',()=>{
+ const f=fixture();
+ f.state.rows[1][6]='LINKED';
+ assert.throws(()=>f.sandbox.paymentDevReviewReadinessCheck(),/EXPECTED_REVIEW_STATE_MISSING/);
+ assert.equal(f.state.writes,0);
+});
+test('schema mismatch prevents mutation',()=>{
+ const f=fixture();
+ f.state.rows[0][0]='unexpected';
+ assert.throws(()=>f.sandbox.paymentDevCasRow_(f.request),/SCHEMA_MISMATCH/);
+ assert.equal(f.state.writes,0);
+});
