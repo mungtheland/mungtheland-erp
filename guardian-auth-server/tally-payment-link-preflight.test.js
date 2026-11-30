@@ -35,3 +35,11 @@ test('target reuse blocks and history missing fails closed',()=> {
  assert.equal(check(p).reason,'ERP_TARGET_ALREADY_LINKED');
  delete p.existingLinks; assert.equal(check(p).reason,'LINK_HISTORY_UNAVAILABLE');
 });
+
+test('existing unresolved review is not duplicated or automatically promoted',()=> {
+ const p=base(); p.existingLinks=[{submissionId:'xVG4R95',applicationId:null,contractId:null,status:'NEEDS_REVIEW'}];
+ const r=check(p);
+ assert.equal(r.status,'NEEDS_REVIEW');
+ assert.equal(r.reason,'EXISTING_REVIEW_REQUIRES_RESOLUTION');
+ assert.equal(r.writes,0);
+});
