@@ -38,7 +38,10 @@ function parseSnapshot(snapshot) {
 function createDevPaymentLinkWriter(ports = {}) {
   const { spreadsheetId, sheetName, lock, readSnapshot, appendRow,
     loadApplication, loadContract, now } = ports;
-  const configured = spreadsheetId === DEV_SPREADSHEET_ID &&
+  // Do not mistake an in-process mutex for cross-instance write safety.
+  const configured = ports.distributedLockVerified === true &&
+    ports.atomicAppendVerified === true &&
+    spreadsheetId === DEV_SPREADSHEET_ID &&
     sheetName === SHEET_NAME && lock && typeof lock.runExclusive === 'function' &&
     typeof readSnapshot === 'function' && typeof appendRow === 'function' &&
     typeof loadApplication === 'function' && typeof loadContract === 'function' &&
