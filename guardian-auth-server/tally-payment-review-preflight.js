@@ -9,7 +9,7 @@ const fail=reason=>Object.freeze({status:'NEEDS_REVIEW',reason,writes:0,paymentE
  * request and never performs a Sheets write or grants payment eligibility.
  */
 function createDevPaymentReviewPreflight(ports={}){
- const {spreadsheetId,sheetName,authenticate,partnerSubjectIds,readSnapshot,loadApplication,loadContract}=ports;
+ const {spreadsheetId,sheetName,authenticate,partnerSubjectIds,readSnapshot,loadApplication,loadContract,inspectCrossFormMapping}=ports;
  const ready=spreadsheetId===DEV_SPREADSHEET_ID&&sheetName===SHEET_NAME&&
   [authenticate,readSnapshot,loadApplication,loadContract].every(x=>typeof x==='function')&&
   Array.isArray(partnerSubjectIds)&&partnerSubjectIds.length===2&&
@@ -33,12 +33,20 @@ function createDevPaymentReviewPreflight(ports={}){
    const row=matches[0];
    if(row.length>HEADERS.length)return fail('LINK_SHEET_SCHEMA_INVALID');
    if(row[6]!=='NEEDS_REVIEW'||row[2]||row[3])return fail('REVIEW_ROW_NOT_RESOLVABLE');
+   const mapping=typeof inspectCrossFormMapping==='function'
+    ?await inspectCrossFormMapping(submission.submissionId):null;
+   if(!mapping||mapping.status!=='VERIFIED_FOR_READ_ONLY_PREFLIGHT'||
+    mapping.paymentSubmissionId!==submission.submissionId||
+    !valid(mapping.intakeSubmissionId)||!valid(mapping.applicationId)||!valid(mapping.contractId))
+    return fail('EXPLICIT_CROSS_FORM_MAPPING_UNVERIFIED');
    const app=await loadApplication(submission.submissionId);
    const contract=app&&valid(app.applicationId)?await loadContract(app.applicationId):null;
    if(!app||app.source!=='TRUSTED_ERP'||app.status!=='APPROVED'||
     !valid(app.applicationId)||!valid(app.contractId)||
     app.sourceSubmissionId!==submission.submissionId||
-    app.submissionMappingVerified!==true||!contract||
+    app.submissionMappingVerified!==true||
+    app.applicationId!==mapping.applicationId||app.contractId!==mapping.contractId||
+    !contract||
     contract.source!=='TRUSTED_ERP'||contract.status!=='SIGNED'||
     !valid(contract.contractId)||contract.applicationId!==app.applicationId||
     contract.contractId!==app.contractId)return fail('ERP_APPLICATION_CONTRACT_UNVERIFIED');
