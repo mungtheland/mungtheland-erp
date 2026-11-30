@@ -12,7 +12,7 @@ function fixture(options={}){
   authenticate:async()=>options.unauthorized?{verified:false}:{verified:true,status:'active',role:'co-owner',subjectId:'owner-A'},
   readSnapshot:async()=>{reads++;return {headers:[...HEADERS],rows:options.duplicate?[row,row]:[row]};},
   inspectCrossFormMapping:async()=>options.missingCrossForm?null:{status:'VERIFIED_FOR_READ_ONLY_PREFLIGHT',paymentSubmissionId:options.wrongPayment?'OTHER':'xVG4R95',intakeSubmissionId:'INTAKE-TEST',applicationId:options.wrongApplication?'APP-OTHER':'APP-TEST',contractId:'CON-TEST'},
-  loadApplication:async()=>options.missingERP?null:{source:'TRUSTED_ERP',status:'APPROVED',applicationId:'APP-TEST',contractId:'CON-TEST',sourceSubmissionId:options.wrongMapping?'OTHER':'xVG4R95',submissionMappingVerified:!options.unverifiedMapping},
+  loadApplication:async()=>options.missingERP?null:{source:'TRUSTED_ERP',status:'APPROVED',applicationId:'APP-TEST',contractId:'CON-TEST',intakeSubmissionId:options.wrongIntake?'INTAKE-OTHER':'INTAKE-TEST',sourceSubmissionId:options.wrongMapping?'OTHER':'xVG4R95',submissionMappingVerified:!options.unverifiedMapping},
   loadContract:async()=>({source:'TRUSTED_ERP',status:'SIGNED',applicationId:'APP-TEST',contractId:'CON-TEST'})
  };
  const submission={environment:'DEV',formId:DEV_FORM_ID,spreadsheetId:DEV_SPREADSHEET_ID,submissionId:'xVG4R95'};
@@ -53,4 +53,12 @@ test('mapping to a different payment submission blocks',async()=>{
 });
 test('mapping to a different ERP application blocks',async()=>{
  const f=fixture({wrongApplication:true});assert.equal((await f.inspect()).reason,'ERP_APPLICATION_CONTRACT_UNVERIFIED');
+});
+
+test('mapping to a different intake submission blocks',async()=>{
+ const f=fixture({wrongIntake:true});assert.equal((await f.inspect()).reason,'ERP_APPLICATION_CONTRACT_UNVERIFIED');
+});
+test('missing cross-form inspection port fails configuration',async()=>{
+ const f=fixture();delete f.ports.inspectCrossFormMapping;
+ const result=await f.inspect();assert.equal(result.reason,'PREFLIGHT_NOT_CONFIGURED');assert.equal(f.getReads(),0);
 });
