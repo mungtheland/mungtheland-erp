@@ -43,3 +43,12 @@ test('existing unresolved review is not duplicated or automatically promoted',()
  assert.equal(r.reason,'EXISTING_REVIEW_REQUIRES_RESOLUTION');
  assert.equal(r.writes,0);
 });
+
+test('numeric and object IDs cannot bypass string validation',()=>{
+ const p=base();p.submission.submissionId=123;
+ assert.equal(check(p).reason,'DEV_SOURCE_UNVERIFIED');
+ p.submission.submissionId='xVG4R95';p.application.applicationId={toString:()=> 'APP-TEST-001'};
+ assert.equal(check(p).reason,'APPLICATION_ID_UNVERIFIED');
+ p.application.applicationId='APP-TEST-001';p.contract.contractId=42;
+ assert.equal(check(p).reason,'CONTRACT_ID_UNVERIFIED');
+});
