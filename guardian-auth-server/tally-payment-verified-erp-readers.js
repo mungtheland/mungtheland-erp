@@ -15,9 +15,11 @@ function createVerifiedPaymentErpReaders({findByPaymentSubmission,findSignedCont
    const result=await findByPaymentSubmission(submissionId);
    if(!result||result.source!=='TRUSTED_ERP'||result.status!=='APPROVED'||
     result.sourceSubmissionId!==submissionId||result.submissionMappingVerified!==true||
-    !valid(result.applicationId)||!valid(result.contractId))return null;
+    !valid(result.applicationId)||!valid(result.contractId)||
+    !valid(result.intakeSubmissionId))return null;
    return Object.freeze({source:'TRUSTED_ERP',status:'APPROVED',
     applicationId:result.applicationId,contractId:result.contractId,
+    intakeSubmissionId:result.intakeSubmissionId,
     sourceSubmissionId:submissionId,submissionMappingVerified:true});
   },
   async loadContract(applicationId){
