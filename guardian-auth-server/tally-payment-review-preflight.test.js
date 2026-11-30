@@ -11,6 +11,7 @@ function fixture(options={}){
   partnerSubjectIds:['owner-A','owner-B'],
   authenticate:async()=>options.unauthorized?{verified:false}:{verified:true,status:'active',role:'co-owner',subjectId:'owner-A'},
   readSnapshot:async()=>{reads++;return {headers:[...HEADERS],rows:options.duplicate?[row,row]:[row]};},
+  inspectCrossFormMapping:async()=>options.missingCrossForm?null:{status:'VERIFIED_FOR_READ_ONLY_PREFLIGHT',paymentSubmissionId:options.wrongPayment?'OTHER':'xVG4R95',intakeSubmissionId:'INTAKE-TEST',applicationId:options.wrongApplication?'APP-OTHER':'APP-TEST',contractId:'CON-TEST'},
   loadApplication:async()=>options.missingERP?null:{source:'TRUSTED_ERP',status:'APPROVED',applicationId:'APP-TEST',contractId:'CON-TEST',sourceSubmissionId:options.wrongMapping?'OTHER':'xVG4R95',submissionMappingVerified:!options.unverifiedMapping},
   loadContract:async()=>({source:'TRUSTED_ERP',status:'SIGNED',applicationId:'APP-TEST',contractId:'CON-TEST'})
  };
@@ -42,4 +43,14 @@ test('unverified submission-to-ERP mapping fails closed',async()=>{
 test('ERP mapping to a different submission fails closed',async()=>{
  const f=fixture({wrongMapping:true});
  assert.equal((await f.inspect()).reason,'ERP_APPLICATION_CONTRACT_UNVERIFIED');
+});
+
+test('missing verified cross-form mapping blocks even approved ERP application',async()=>{
+ const f=fixture({missingCrossForm:true});assert.equal((await f.inspect()).reason,'EXPLICIT_CROSS_FORM_MAPPING_UNVERIFIED');
+});
+test('mapping to a different payment submission blocks',async()=>{
+ const f=fixture({wrongPayment:true});assert.equal((await f.inspect()).reason,'EXPLICIT_CROSS_FORM_MAPPING_UNVERIFIED');
+});
+test('mapping to a different ERP application blocks',async()=>{
+ const f=fixture({wrongApplication:true});assert.equal((await f.inspect()).reason,'ERP_APPLICATION_CONTRACT_UNVERIFIED');
 });
