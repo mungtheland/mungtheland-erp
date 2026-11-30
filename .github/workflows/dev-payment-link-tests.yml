@@ -1,0 +1,23 @@
+name: DEV payment link tests
+on:
+  push:
+    branches:
+      - feature/staff-attendance-desktop
+    paths:
+      - 'guardian-auth-server/tally-payment-*.js'
+      - '.github/workflows/dev-payment-link-tests.yml'
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify syntax
+        run: node --check guardian-auth-server/tally-payment-link-preflight.js && node --check guardian-auth-server/tally-payment-link-writer.js && node --check guardian-auth-server/tally-payment-review-resolver.js
+      - name: Run isolated payment link tests
+        run: node --test guardian-auth-server/tally-payment-link-preflight.test.js guardian-auth-server/tally-payment-link-writer.test.js guardian-auth-server/tally-payment-review-resolver.test.js
