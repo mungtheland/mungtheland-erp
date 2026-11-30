@@ -6,6 +6,8 @@ on:
     paths:
       - 'guardian-auth-server/tally-payment-*.js'
       - '.github/workflows/dev-payment-link-tests.yml'
+      - 'apps-script/payment-dev-review-cas.gs'
+      - 'apps-script/payment-dev-review-cas.test.js'
   workflow_dispatch:
 jobs:
   test:
@@ -21,3 +23,5 @@ jobs:
         run: node --check guardian-auth-server/tally-payment-link-preflight.js && node --check guardian-auth-server/tally-payment-link-writer.js && node --check guardian-auth-server/tally-payment-review-resolver.js && node --check guardian-auth-server/tally-payment-review-read-port.js
       - name: Run isolated payment link tests
         run: node --test guardian-auth-server/tally-payment-link-preflight.test.js guardian-auth-server/tally-payment-link-writer.test.js guardian-auth-server/tally-payment-review-resolver.test.js guardian-auth-server/tally-payment-review-read-port.test.js
+      - name: Run Apps Script CAS mock tests
+        run: node --test apps-script/payment-dev-review-cas.test.js
