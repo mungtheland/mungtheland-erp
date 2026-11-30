@@ -66,3 +66,33 @@ function paymentDevCasRow_(request) {
     return true;
   } finally { lock.releaseLock(); }
 }
+
+
+/**
+ * Non-mutating deployment smoke test. Run manually in Apps Script editor
+ * after deploying this file; no ERP identifiers are invented or changed.
+ * Throws on unexpected schema, duplicate submission or unexpected row state.
+ */
+function paymentDevReviewReadinessCheck() {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(20000)) throw new Error('DEV_PAYMENT_READINESS_LOCK_UNAVAILABLE');
+  try {
+    const sheet = SpreadsheetApp.openById(PAYMENT_DEV_SHEET_ID).getSheetByName(PAYMENT_DEV_TAB);
+    if (!sheet) throw new Error('DEV_PAYMENT_READINESS_SHEET_MISSING');
+    const header = sheet.getRange(1,1,1,9).getValues()[0].map(x=>String(x ?? ''));
+    if (JSON.stringify(header)!==JSON.stringify(PAYMENT_DEV_HEADERS))
+      throw new Error('DEV_PAYMENT_READINESS_SCHEMA_MISMATCH');
+    const last = sheet.getLastRow();
+    if (last < 2 || last > 1000) throw new Error('DEV_PAYMENT_READINESS_ROW_COUNT_INVALID');
+    const rows = sheet.getRange(2,1,last-1,9).getValues();
+    const target = rows.filter(row=>String(row[0] ?? '')==='xVG4R95');
+    if (target.length!==1) throw new Error('DEV_PAYMENT_READINESS_SUBMISSION_NOT_UNIQUE');
+    const row=target[0];
+    if (String(row[6] ?? '')!=='NEEDS_REVIEW' ||
+        String(row[2] ?? '')!=='' || String(row[3] ?? '')!=='')
+      throw new Error('DEV_PAYMENT_READINESS_EXPECTED_REVIEW_STATE_MISSING');
+    return {status:'READ_ONLY_READY',sheetName:PAYMENT_DEV_TAB,
+      submissionId:'xVG4R95',linkStatus:'NEEDS_REVIEW',
+      writes:0,paymentEligible:false};
+  } finally {lock.releaseLock();}
+}
