@@ -13,6 +13,7 @@ const {createArrivalRequestService}=require('./arrival-request');
 const {createStaffAuthenticator}=require('./staff-authenticate');
 const {createPartnerPaymentAuthenticator,createFirebasePartnerAccountStore,readPartnerSubjectIds}=require('./partner-payment-authenticate');
 const {createPartnerPaymentAuthCheckHandler}=require('./partner-payment-auth-http');
+const {createDevIntakeLinkNodeRoute}=require('./tally-payment-intake-link-node-route');
 const {createStaffArrivalService}=require('./staff-arrival');
 const {createStaffArrivalHttpHandler}=require('./staff-arrival-http');
 const {createStaffAttendanceService}=require('./staff-attendance');
@@ -125,6 +126,17 @@ async function main(){
   });
  }catch(_){authenticatePartnerPayment=null;}
  const handlePartnerPaymentAuthCheck=createPartnerPaymentAuthCheckHandler({authenticatePartnerPayment});
+ // Explicit opt-in. Never starts with production credentials or missing owner allowlist.
+ let handleDevIntakeLink=null;
+ if(process.env.MD_DEV_INTAKE_LINK_ENABLED==='enabled'){
+  if(!authenticatePartnerPayment)throw Error('DEV intake link requires configured partner Firebase authentication');
+  const privateDirectory=process.env.MD_DEV_INTAKE_LINK_DIRECTORY;
+  if(!privateDirectory||!path.isAbsolute(privateDirectory))throw Error('DEV intake link requires absolute private directory');
+  handleDevIntakeLink=createDevIntakeLinkNodeRoute({
+   privateDirectory,authenticatePartnerPayment,
+   partnerSubjectIds:readPartnerSubjectIds(process.env)
+  });
+ }
  const staffArrival=createStaffArrivalService({sheets,bookingRepository});
  let attendanceStore=null;
  if(firestoreEnabled){
@@ -184,6 +196,10 @@ async function main(){
     fs.createReadStream(path.join(__dirname,'partner-payment-login-flow.mjs')).pipe(res);return;
    }
    void handlePartnerPaymentAuthCheck(req,res).catch(()=>{if(!res.headersSent)res.writeHead(500,{'Cache-Control':'no-store'});res.end();});return;
+  }
+  if(/^\\/dev\\/intake-links\\/(issue|inspect)$/.test(requestPath)){
+   if(!handleDevIntakeLink){res.writeHead(404,{'Cache-Control':'no-store'});res.end();return;}
+   void handleDevIntakeLink(req,res).catch(()=>{if(!res.headersSent)res.writeHead(503,{'Cache-Control':'no-store'});res.end();});return;
   }
   if(req.method==='GET'&&req.url==='/staff-20-simulation'){
    res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'"});
