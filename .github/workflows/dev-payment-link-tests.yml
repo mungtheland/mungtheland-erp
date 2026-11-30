@@ -20,9 +20,9 @@ jobs:
         with:
           node-version: '22'
       - name: Verify syntax
-        run: node --check guardian-auth-server/tally-payment-link-preflight.js && node --check guardian-auth-server/tally-payment-link-writer.js && node --check guardian-auth-server/tally-payment-review-resolver.js && node --check guardian-auth-server/tally-payment-review-read-port.js
+        run: node --check guardian-auth-server/tally-payment-link-preflight.js && node --check guardian-auth-server/tally-payment-link-writer.js && node --check guardian-auth-server/tally-payment-review-resolver.js && node --check guardian-auth-server/tally-payment-review-read-port.js && node --check guardian-auth-server/tally-payment-intake-audit.js && node --check guardian-auth-server/tally-payment-verified-erp-readers.js && node --check guardian-auth-server/tally-payment-review-preflight.js
       - name: Run isolated payment link tests
-        run: node --test guardian-auth-server/tally-payment-link-preflight.test.js guardian-auth-server/tally-payment-link-writer.test.js guardian-auth-server/tally-payment-review-resolver.test.js guardian-auth-server/tally-payment-review-read-port.test.js guardian-auth-server/tally-payment-review-preflight.test.js guardian-auth-server/tally-payment-verified-erp-readers.test.js
+        run: node --test guardian-auth-server/tally-payment-link-preflight.test.js guardian-auth-server/tally-payment-link-writer.test.js guardian-auth-server/tally-payment-review-resolver.test.js guardian-auth-server/tally-payment-review-read-port.test.js guardian-auth-server/tally-payment-review-preflight.test.js guardian-auth-server/tally-payment-verified-erp-readers.test.js guardian-auth-server/tally-payment-intake-audit.test.js
       - name: Verify Apps Script test syntax
         run: node --check apps-script/payment-dev-review-cas.test.js
       - name: Run Apps Script CAS mock tests
