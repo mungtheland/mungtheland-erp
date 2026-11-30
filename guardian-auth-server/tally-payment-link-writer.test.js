@@ -8,6 +8,7 @@ function fixture(opts = {}) {
  let chain = Promise.resolve();
  const ports = {
   spreadsheetId: DEV_SPREADSHEET_ID, sheetName: SHEET_NAME,
+  distributedLockVerified: true, atomicAppendVerified: true, // synthetic port guarantees only
   lock: { runExclusive(fn) { const p=chain.then(fn,fn);chain=p.then(()=>{},()=>{});return p; } },
   async readSnapshot(){ return {headers:[...HEADERS],rows:state.rows.map(r=>[...r])}; },
   async loadApplication(){ return opts.noApplication ? null : {source:'TRUSTED_ERP',status:'APPROVED',applicationId:'APP-TEST-001',contractId:'CON-TEST-001'}; },
@@ -35,4 +36,14 @@ test('live DEV review shape with null cells blocks duplicate append', async () =
  assert.equal(result.reason,'EXISTING_REVIEW_REQUIRES_RESOLUTION');
  assert.equal(f.state.writes,0);
  assert.equal(f.state.rows.length,1);
+});
+
+test('unverified distributed lock or atomic append disables writes',async()=>{
+ const f=fixture();
+ f.ports.distributedLockVerified=false;
+ assert.equal((await createDevPaymentLinkWriter(f.ports).execute({submission:f.submission})).reason,'DEV_WRITER_NOT_CONFIGURED');
+ f.ports.distributedLockVerified=true;
+ f.ports.atomicAppendVerified=false;
+ assert.equal((await createDevPaymentLinkWriter(f.ports).execute({submission:f.submission})).reason,'DEV_WRITER_NOT_CONFIGURED');
+ assert.equal(f.state.writes,0);
 });
