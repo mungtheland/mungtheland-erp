@@ -197,7 +197,7 @@ async function main(){
    }
    void handlePartnerPaymentAuthCheck(req,res).catch(()=>{if(!res.headersSent)res.writeHead(500,{'Cache-Control':'no-store'});res.end();});return;
   }
-  if(/^\\/dev\\/intake-links\\/(issue|inspect)$/.test(requestPath)){
+  if(['/dev/intake-links/issue','/dev/intake-links/inspect'].includes(requestPath)){
    if(!handleDevIntakeLink){res.writeHead(404,{'Cache-Control':'no-store'});res.end();return;}
    void handleDevIntakeLink(req,res).catch(()=>{if(!res.headersSent)res.writeHead(503,{'Cache-Control':'no-store'});res.end();});return;
   }
