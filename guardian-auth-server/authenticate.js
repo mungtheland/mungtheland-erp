@@ -9,23 +9,52 @@ const AUTH_FAILURE_CODES=Object.freeze([
  'PARTNER_ACCOUNT_EMAIL_MISSING','PARTNER_ACCOUNT_LOOKUP_UNAVAILABLE','PARTNER_ACCOUNT_LOOKUP_FAILED',
  'PARTNER_ACCOUNT_MAPPING_INVALID','PARTNER_AUTH_NOT_CONFIGURED','CO_OWNER_PERMISSION_REQUIRED','AUTH_TOKEN_REQUIRED',
  'AUTH_REQUEST_FORMAT_INVALID',
- 'AUTH_SERVER_PERMISSION_DENIED','AUTH_SERVER_CREDENTIALS_UNAVAILABLE','AUTHENTICATION_FAILED'
+ 'AUTH_SERVER_PERMISSION_DENIED','AUTH_SERVER_SCOPE_INSUFFICIENT','AUTH_SERVER_API_DISABLED',
+ 'AUTH_SERVER_CREDENTIALS_UNAVAILABLE','AUTH_SERVER_PROJECT_NOT_FOUND','AUTH_BACKEND_TIMEOUT',
+ 'AUTH_BACKEND_UNAVAILABLE','AUTH_BACKEND_ERROR','AUTHENTICATION_FAILED'
 ]);
 const AUTH_FAILURE_CODE_SET=new Set(AUTH_FAILURE_CODES);
 function isSafeAuthFailureCode(code){return typeof code==='string'&&AUTH_FAILURE_CODE_SET.has(code);}
 function authFailure(code,message='Authentication failed'){
  return Object.assign(Error(message),{code:isSafeAuthFailureCode(code)?code:'AUTHENTICATION_FAILED'});
 }
+function adminAuthReason(error){
+ const responseData=error?.httpResponse?.data;
+ const details=responseData&&typeof responseData==='object'?responseData.error?.details:null;
+ if(!Array.isArray(details))return null;
+ for(const detail of details.slice(0,20)){
+  const reason=detail&&typeof detail==='object'?detail.reason:null;
+  if(reason==='SERVICE_DISABLED')return 'AUTH_SERVER_API_DISABLED';
+  if(reason==='ACCESS_TOKEN_SCOPE_INSUFFICIENT')return 'AUTH_SERVER_SCOPE_INSUFFICIENT';
+  if(reason==='IAM_PERMISSION_DENIED')return 'AUTH_SERVER_PERMISSION_DENIED';
+ }
+ return null;
+}
+function tokenClaimFailure(error){
+ const message=typeof error?.message==='string'?error.message:'';
+ if(/(?:incorrect|invalid)\s+["']?aud(?:ience)?["']?|["']aud["']\s*\(audience\)\s*claim/i.test(message))
+  return 'TOKEN_PROJECT_MISMATCH';
+ if(/(?:incorrect|invalid)\s+["']?iss(?:uer)?["']?|["']iss["']\s*\(issuer\)\s*claim/i.test(message))
+  return 'TOKEN_ISSUER_MISMATCH';
+ return null;
+}
 function tokenVerificationFailure(error){
+ const reason=adminAuthReason(error);
+ if(reason)return reason;
  const code=error&&error.code;
  if(isSafeAuthFailureCode(code))return code;
  if(code==='auth/id-token-expired')return 'AUTH_TOKEN_EXPIRED';
  if(code==='auth/id-token-revoked')return 'AUTH_TOKEN_REVOKED';
  if(code==='auth/user-disabled')return 'AUTH_ACCOUNT_DISABLED';
+ if(code==='auth/user-not-found')return 'ACCOUNT_NOT_FOUND';
  if(code==='auth/insufficient-permission'||code==='app/insufficient-permission')return 'AUTH_SERVER_PERMISSION_DENIED';
- if(code==='app/invalid-credential'||code==='auth/invalid-credential')return 'AUTH_SERVER_CREDENTIALS_UNAVAILABLE';
- if(code==='auth/argument-error'||code==='auth/invalid-id-token')return 'AUTH_TOKEN_INVALID';
- if(code==='auth/network-request-failed'||code==='app/network-error')return 'AUTH_PROVIDER_UNAVAILABLE';
+ if(code==='auth/invalid-credential'||code==='app/invalid-credential')return 'AUTH_SERVER_CREDENTIALS_UNAVAILABLE';
+ if(code==='auth/project-not-found'||code==='app/project-not-found')return 'AUTH_SERVER_PROJECT_NOT_FOUND';
+ if(code==='app/network-timeout'||code==='auth/network-timeout')return 'AUTH_BACKEND_TIMEOUT';
+ if(code==='auth/network-request-failed'||code==='app/network-error')return 'AUTH_BACKEND_UNAVAILABLE';
+ if(code==='auth/internal-error'||code==='app/internal-error')return 'AUTH_BACKEND_ERROR';
+ if(code==='auth/argument-error'||code==='auth/invalid-argument')return tokenClaimFailure(error)||'AUTH_TOKEN_INVALID';
+ if(code==='auth/invalid-id-token')return 'AUTH_TOKEN_INVALID';
  return 'AUTH_TOKEN_VERIFICATION_FAILED';
 }
 /**

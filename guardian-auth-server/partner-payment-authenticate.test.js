@@ -241,13 +241,26 @@ test('authentication failures are classified with fixed codes without raw verifi
   for (const [firebaseCode, expected] of [
     ['auth/id-token-expired', 'AUTH_TOKEN_EXPIRED'],
     ['auth/id-token-revoked', 'AUTH_TOKEN_REVOKED'],
+    ['auth/user-not-found', 'ACCOUNT_NOT_FOUND'],
     ['auth/insufficient-permission', 'AUTH_SERVER_PERMISSION_DENIED'],
-    ['app/invalid-credential', 'AUTH_SERVER_CREDENTIALS_UNAVAILABLE'],
-    ['auth/network-request-failed', 'AUTH_PROVIDER_UNAVAILABLE'],
+    ['auth/invalid-credential', 'AUTH_SERVER_CREDENTIALS_UNAVAILABLE'],
+    ['auth/project-not-found', 'AUTH_SERVER_PROJECT_NOT_FOUND'],
+    ['auth/internal-error', 'AUTH_BACKEND_ERROR'],
+    ['app/network-timeout', 'AUTH_BACKEND_TIMEOUT'],
+    ['app/network-error', 'AUTH_BACKEND_UNAVAILABLE'],
+    ['auth/argument-error', 'TOKEN_PROJECT_MISMATCH', 'Firebase ID token has incorrect "aud" (audience) claim: '+raw],
+    ['auth/argument-error', 'TOKEN_ISSUER_MISMATCH', 'Firebase ID token has incorrect "iss" (issuer) claim: '+raw],
+    ['auth/argument-error', 'AUTH_TOKEN_INVALID', 'Firebase ID token header is malformed: '+raw],
     ['arbitrary-secret-code', 'AUTH_TOKEN_VERIFICATION_FAILED']
   ]) {
     const diagnostics = [];
-    const error = Error(raw); error.code = firebaseCode;
+    const error = Error(expected === 'TOKEN_PROJECT_MISMATCH'
+      ? 'Firebase ID token has incorrect "aud" (audience) claim: '+raw
+      : expected === 'TOKEN_ISSUER_MISMATCH'
+        ? 'Firebase ID token has incorrect "iss" (issuer) claim: '+raw
+        : expected === 'AUTH_TOKEN_INVALID' && firebaseCode === 'auth/argument-error'
+          ? 'Firebase ID token header is malformed: '+raw : raw);
+    error.code = firebaseCode;
     const authenticate = createPartnerPaymentAuthenticator({
       firebaseAuth: { verifyIdToken: async () => { throw error; } },
       accountStore: { async findByFirebaseUid() { return null; } }, projectId, partnerSubjectIds: partners,
@@ -306,6 +319,31 @@ test('Firebase Admin account lookup errors are mapped to safe non-secret diagnos
     });
     await assert.rejects(authenticate(tokenA), error => error.code === expected &&
       !/raw sensitive data|example\.invalid|SYNTH-FIREBASE-UID/.test(JSON.stringify(error)));
+  }
+});
+
+test('Firebase Auth backend details distinguish disabled API, missing OAuth scope, and IAM denial without echoing detail', async () => {
+  const rawSensitive = 'private@example.invalid SYNTH-UID oauth-access-token';
+  for (const [reason, expected] of [
+    ['SERVICE_DISABLED', 'AUTH_SERVER_API_DISABLED'],
+    ['ACCESS_TOKEN_SCOPE_INSUFFICIENT', 'AUTH_SERVER_SCOPE_INSUFFICIENT'],
+    ['IAM_PERMISSION_DENIED', 'AUTH_SERVER_PERMISSION_DENIED']
+  ]) {
+    const diagnosticCodes = [];
+    const adminError = Error(rawSensitive);
+    adminError.code = 'auth/internal-error';
+    adminError.httpResponse = { status: 403, data: { error: { details: [{ reason, metadata: {
+      service: 'identitytoolkit.googleapis.com', detail: rawSensitive
+    } }] } } };
+    const authenticate = createPartnerPaymentAuthenticator({
+      firebaseAuth: { verifyIdToken: async () => { throw adminError; } },
+      accountStore: { async findByFirebaseUid() { return null; } }, projectId,
+      partnerSubjectIds: partners, onDiagnostic: code => diagnosticCodes.push(code)
+    });
+    await assert.rejects(authenticate(tokenA), error => error.code === expected &&
+      error.message === 'Authentication failed' &&
+      !/private@example|SYNTH-UID|oauth-access-token|identitytoolkit\.googleapis/.test(JSON.stringify(error)));
+    assert.deepEqual(diagnosticCodes, [expected]);
   }
 });
 

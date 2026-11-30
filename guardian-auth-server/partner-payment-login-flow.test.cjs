@@ -82,7 +82,9 @@ test('authorization diagnostic code survives the browser helper without exposing
 });
 
 test('unrecognized server diagnostics collapse to a fixed safe code', async () => {
-  const { refreshVerifiedPartner } = await import('./partner-payment-login-flow.mjs');
+  const { refreshVerifiedPartner, safeDiagnosticCode } = await import('./partner-payment-login-flow.mjs');
+  assert.equal(safeDiagnosticCode('AUTH_SERVER_API_DISABLED'), 'AUTH_SERVER_API_DISABLED');
+  assert.equal(safeDiagnosticCode('AUTH_SERVER_SCOPE_INSUFFICIENT'), 'AUTH_SERVER_SCOPE_INSUFFICIENT');
   const result = await refreshVerifiedPartner({ emailVerified: true }, {
     reload: async () => {}, getIdToken: async () => 'SYNTH-TOKEN',
     authCheck: async () => ({ authorized: false, code: 'secret@example.invalid' })
