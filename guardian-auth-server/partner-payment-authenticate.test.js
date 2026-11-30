@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const {
   createPartnerPaymentAuthenticator,
   createPartnerPaymentAuthenticatorFromEnvironment,
+  createFirebasePartnerAccountStore,
   createPartnerPaymentConfirmationPreflight
 } = require('./partner-payment-authenticate');
 
@@ -104,6 +105,24 @@ test('environment mapping requires exactly two unique server-only subject IDs an
       firebaseAuth: { verifyIdToken() {} }, accountStore: base.accountStore, projectId, env
     }), /configuration is invalid/);
   }
+});
+
+test('Firebase account mapping reads only the two allowlisted subjects and requires verified active users', async () => {
+  const lookups = [];
+  const store = createFirebasePartnerAccountStore({ partnerSubjectIds: partners, firebaseAuth: {
+    async getUser(uid) {
+      lookups.push(uid);
+      if (uid === partners[0]) return { email: 'synthetic-a@example.invalid', emailVerified: true, disabled: false };
+      if (uid === partners[1]) return { email: 'synthetic-b@example.invalid', emailVerified: false, disabled: false };
+      return { email: 'synthetic-other@example.invalid', emailVerified: true, disabled: false };
+    }
+  } });
+  assert.equal((await store.findByFirebaseUid(partners[0])).status, 'active');
+  assert.equal((await store.findByFirebaseUid(partners[1])).status, 'inactive');
+  assert.equal(await store.findByFirebaseUid(nonPartnerUids[0]), null);
+  assert.deepEqual(lookups, partners);
+  assert.throws(() => createFirebasePartnerAccountStore({ firebaseAuth: {}, partnerSubjectIds: partners }),
+    /Firebase account reader required/);
 });
 
 test('missing, forged, expired, wrong-project, mismatched-subject, unverified-email, and revoked tokens fail closed', async () => {

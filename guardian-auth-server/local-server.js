@@ -11,6 +11,8 @@ const {createGuardianAuthenticator}=require('./authenticate');
 const {createGuardianBookingHttpHandler}=require('./booking-http');
 const {createArrivalRequestService}=require('./arrival-request');
 const {createStaffAuthenticator}=require('./staff-authenticate');
+const {createPartnerPaymentAuthenticator,createFirebasePartnerAccountStore,readPartnerSubjectIds}=require('./partner-payment-authenticate');
+const {createPartnerPaymentAuthCheckHandler}=require('./partner-payment-auth-http');
 const {createStaffArrivalService}=require('./staff-arrival');
 const {createStaffArrivalHttpHandler}=require('./staff-arrival-http');
 const {createStaffAttendanceService}=require('./staff-attendance');
@@ -101,6 +103,14 @@ async function main(){
   return null;
  }};
  const authenticateStaff=createStaffAuthenticator({firebaseAuth,accountStore:staffStore,projectId,onDiagnostic:code=>process.stderr.write('[staff-test] AUTH_'+code+'\n')});
+ let authenticatePartnerPayment=null;
+ try{
+  const partnerSubjectIds=readPartnerSubjectIds(process.env);
+  authenticatePartnerPayment=createPartnerPaymentAuthenticator({firebaseAuth,projectId,partnerSubjectIds,
+   accountStore:createFirebasePartnerAccountStore({firebaseAuth,partnerSubjectIds})
+  });
+ }catch(_){authenticatePartnerPayment=null;}
+ const handlePartnerPaymentAuthCheck=createPartnerPaymentAuthCheckHandler({authenticatePartnerPayment});
  const staffArrival=createStaffArrivalService({sheets,bookingRepository});
  let attendanceStore=null;
  if(firestoreEnabled){
@@ -137,6 +147,29 @@ async function main(){
  const port=Number(process.env.PORT||8787);
  if(!Number.isInteger(port)||port<1024||port>65535)throw Error('Invalid local port');
  http.createServer((req,res)=>{
+  const requestPath=new URL(req.url,'http://localhost').pathname;
+  if(requestPath==='/partner-payment-login'||requestPath==='/partner-payment-login-flow.mjs'||requestPath==='/api/dev/partner-payment/auth-check'){
+   const localOrigins=['http://127.0.0.1:'+port,'http://localhost:'+port];
+   const origin=req.headers.origin;
+   if(origin&&!localOrigins.includes(origin)){res.writeHead(403,{'Cache-Control':'no-store'});res.end();return;}
+   const acceptedOrigin=origin||localOrigins[1];
+   res.setHeader('Access-Control-Allow-Origin',acceptedOrigin);res.setHeader('Vary','Origin');
+   if(req.method==='OPTIONS'&&requestPath==='/api/dev/partner-payment/auth-check'){
+    res.writeHead(204,{'Access-Control-Allow-Methods':'GET, OPTIONS','Access-Control-Allow-Headers':'Authorization','Access-Control-Max-Age':'300'});res.end();return;
+   }
+   if(requestPath==='/partner-payment-login'){
+    if(req.method!=='GET'){res.writeHead(405,{'Cache-Control':'no-store'});res.end();return;}
+    res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff',
+     'Content-Security-Policy':"default-src 'none'; script-src 'self' 'unsafe-inline' https://www.gstatic.com; connect-src 'self' https://*.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"});
+    fs.createReadStream(path.join(__dirname,'partner-payment-dev-login.html')).pipe(res);return;
+   }
+   if(requestPath==='/partner-payment-login-flow.mjs'){
+    if(req.method!=='GET'){res.writeHead(405,{'Cache-Control':'no-store'});res.end();return;}
+    res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
+    fs.createReadStream(path.join(__dirname,'partner-payment-login-flow.mjs')).pipe(res);return;
+   }
+   void handlePartnerPaymentAuthCheck(req,res).catch(()=>{if(!res.headersSent)res.writeHead(500,{'Cache-Control':'no-store'});res.end();});return;
+  }
   if(req.method==='GET'&&req.url==='/staff-20-simulation'){
    res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'"});
    fs.createReadStream(path.join(__dirname,'staff-20-simulation.html')).pipe(res);return;
@@ -167,7 +200,7 @@ async function main(){
    void handleArrival(req,res).catch(()=>{if(!res.headersSent)res.writeHead(500);res.end();});return;
   }
   void handle(req,res).catch(()=>{if(!res.headersSent){res.writeHead(500,{'Cache-Control':'no-store'});}res.end();});
- }).listen(port,'127.0.0.1',()=>{process.stdout.write('Isolated guardian API listening on 127.0.0.1:'+port+'\n');});
+ }).listen(port,'127.0.0.1',()=>{process.stdout.write('Isolated guardian API listening on 127.0.0.1:'+port+'\n');process.stdout.write('Partner development login: http://localhost:'+port+'/partner-payment-login\n');});
 }
 if(require.main===module)main().catch(err=>{process.stderr.write('Local API startup failed: '+err.message+'\n');process.exitCode=1;});
 module.exports={main,readTestServerSettings,assertCloudAttendanceClient};

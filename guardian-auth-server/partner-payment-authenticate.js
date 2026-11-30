@@ -21,6 +21,24 @@ function readPartnerSubjectIds(env = process.env) {
   return Object.freeze([...ids]);
 }
 
+/** Firebase Admin metadata adapter; reads only allowlisted accounts at login. */
+function createFirebasePartnerAccountStore({ firebaseAuth, partnerSubjectIds } = {}) {
+  if (!validPartnerSubjectIds(partnerSubjectIds)) throw Error('Exactly two partner subject IDs are required');
+  if (!firebaseAuth || typeof firebaseAuth.getUser !== 'function')
+    throw Error('Firebase account reader required');
+  const allowed = Object.freeze([...partnerSubjectIds]);
+  return Object.freeze({
+    async findByFirebaseUid(uid) {
+      if (!allowed.includes(uid)) return null;
+      let user;
+      try { user = await firebaseAuth.getUser(uid); } catch (_) { return null; }
+      if (!user || typeof user.email !== 'string' || user.emailVerified !== true || user.disabled === true)
+        return { partnerSubjectId: uid, email: user?.email || '', role: 'co-owner', status: 'inactive' };
+      return { partnerSubjectId: uid, email: user.email, role: 'co-owner', status: 'active' };
+    }
+  });
+}
+
 /**
  * Creates a Firebase ID-token authenticator for the two server-allowlisted
  * co-owner Firebase UIDs. The account store is trusted server state and must
@@ -124,6 +142,7 @@ function createPartnerPaymentConfirmationPreflight({
 module.exports = {
   createPartnerPaymentAuthenticator,
   createPartnerPaymentAuthenticatorFromEnvironment,
+  createFirebasePartnerAccountStore,
   createPartnerPaymentConfirmationPreflight,
   readPartnerSubjectIds,
   validPartnerSubjectIds
