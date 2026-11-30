@@ -235,3 +235,88 @@ test('auth and preflight diagnostics never return token, email, or UID values', 
   try { await authenticate('sensitive-token-' + 'x'.repeat(110)); } catch (error) { serialized += error.message; }
   assert.doesNotMatch(serialized, /sensitive-token|example\.invalid|SYNTH-FIREBASE-UID/);
 });
+
+test('authentication failures are classified with fixed codes without raw verifier details', async () => {
+  const raw = 'sensitive@example.invalid SYNTH-UID raw-error-text';
+  for (const [firebaseCode, expected] of [
+    ['auth/id-token-expired', 'AUTH_TOKEN_EXPIRED'],
+    ['auth/id-token-revoked', 'AUTH_TOKEN_REVOKED'],
+    ['auth/insufficient-permission', 'AUTH_SERVER_PERMISSION_DENIED'],
+    ['app/invalid-credential', 'AUTH_SERVER_CREDENTIALS_UNAVAILABLE'],
+    ['auth/network-request-failed', 'AUTH_PROVIDER_UNAVAILABLE'],
+    ['arbitrary-secret-code', 'AUTH_TOKEN_VERIFICATION_FAILED']
+  ]) {
+    const diagnostics = [];
+    const error = Error(raw); error.code = firebaseCode;
+    const authenticate = createPartnerPaymentAuthenticator({
+      firebaseAuth: { verifyIdToken: async () => { throw error; } },
+      accountStore: { async findByFirebaseUid() { return null; } }, projectId, partnerSubjectIds: partners,
+      onDiagnostic: code => diagnostics.push(code)
+    });
+    await assert.rejects(authenticate(tokenA), failure => {
+      assert.equal(failure.code, expected);
+      assert.equal(failure.message, 'Authentication failed');
+      assert.doesNotMatch(JSON.stringify(failure), /sensitive@example|SYNTH-UID|raw-error-text|secret-code/);
+      return true;
+    });
+    assert.deepEqual(diagnostics, [expected]);
+  }
+});
+
+test('partner account lookup distinguishes allowlist, missing, disabled, unverified, mapping, and server access failures', async () => {
+  const diagnoses = [];
+  const baseClaims = claims(partners[0], { firebase: { sign_in_provider: 'password' } });
+  const make = accountStore => createPartnerPaymentAuthenticator({
+    firebaseAuth: { verifyIdToken: async () => baseClaims }, accountStore, projectId,
+    partnerSubjectIds: partners, onDiagnostic: code => diagnoses.push(code)
+  });
+  for (const [store, expected] of [
+    [{ async findByFirebaseUid() { return null; } }, 'PARTNER_ACCOUNT_NOT_FOUND'],
+    [{ async findByFirebaseUid() { return { partnerSubjectId: partners[0], email: baseClaims.email, role: 'co-owner', status: 'revoked' }; } }, 'PARTNER_ACCOUNT_DISABLED'],
+    [{ async findByFirebaseUid() { return { partnerSubjectId: partners[0], email: baseClaims.email, role: 'staff', status: 'active' }; } }, 'PARTNER_ACCOUNT_MAPPING_INVALID'],
+    [{ async findByFirebaseUid() { const error = Error('private'); error.code = 'AUTH_SERVER_PERMISSION_DENIED'; throw error; } }, 'AUTH_SERVER_PERMISSION_DENIED'],
+    [{ async findByFirebaseUid() { const error = Error('private'); error.code = 'PARTNER_ACCOUNT_NOT_FOUND'; throw error; } }, 'PARTNER_ACCOUNT_NOT_FOUND']
+  ]) {
+    await assert.rejects(make(store)(tokenA), error => error.code === expected);
+  }
+  const unverified = createFirebasePartnerAccountStore({ partnerSubjectIds: partners, firebaseAuth: {
+    async getUser() { return { email: 'synthetic@example.invalid', emailVerified: false, disabled: false }; }
+  } });
+  await assert.rejects(make(unverified)(tokenA), error => error.code === 'PARTNER_ACCOUNT_EMAIL_UNVERIFIED');
+  assert.deepEqual(diagnoses, [
+    'PARTNER_ACCOUNT_NOT_FOUND','PARTNER_ACCOUNT_DISABLED','PARTNER_ACCOUNT_MAPPING_INVALID',
+    'AUTH_SERVER_PERMISSION_DENIED','PARTNER_ACCOUNT_NOT_FOUND','PARTNER_ACCOUNT_EMAIL_UNVERIFIED'
+  ]);
+});
+
+test('Firebase Admin account lookup errors are mapped to safe non-secret diagnostics', async () => {
+  for (const [adminCode, expected] of [
+    ['auth/user-not-found', 'PARTNER_ACCOUNT_NOT_FOUND'],
+    ['auth/insufficient-permission', 'AUTH_SERVER_PERMISSION_DENIED'],
+    ['app/invalid-credential', 'AUTH_SERVER_CREDENTIALS_UNAVAILABLE'],
+    ['auth/network-request-failed', 'AUTH_PROVIDER_UNAVAILABLE'],
+    ['unexpected-secret-detail', 'PARTNER_ACCOUNT_LOOKUP_FAILED']
+  ]) {
+    const accountStore = createFirebasePartnerAccountStore({ partnerSubjectIds: partners, firebaseAuth: {
+      async getUser() { const error = Error('raw sensitive data'); error.code = adminCode; throw error; }
+    } });
+    const authenticate = createPartnerPaymentAuthenticator({
+      firebaseAuth: { verifyIdToken: async () => claims(partners[0], { firebase: { sign_in_provider: 'password' } }) },
+      accountStore, projectId, partnerSubjectIds: partners
+    });
+    await assert.rejects(authenticate(tokenA), error => error.code === expected &&
+      !/raw sensitive data|example\.invalid|SYNTH-FIREBASE-UID/.test(JSON.stringify(error)));
+  }
+});
+
+test('a verified account outside the server allowlist is diagnosed but remains denied', async () => {
+  const diagnoses = [];
+  const outsiderClaims = claims(nonPartnerUids[0], { firebase: { sign_in_provider: 'password' } });
+  const authenticate = createPartnerPaymentAuthenticator({
+    firebaseAuth: { verifyIdToken: async () => outsiderClaims },
+    accountStore: { async findByFirebaseUid() { throw Error('must not query non-allowlisted account'); } },
+    projectId, partnerSubjectIds: partners, onDiagnostic: code => diagnoses.push(code)
+  });
+  await assert.rejects(authenticate(outsiderToken), error => error.code === 'PARTNER_UID_NOT_ALLOWLISTED');
+  assert.deepEqual(diagnoses, ['PARTNER_UID_NOT_ALLOWLISTED']);
+});

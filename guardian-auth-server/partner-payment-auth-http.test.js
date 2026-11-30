@@ -11,7 +11,7 @@ function response() {
 }
 function req(method = 'GET', authorization) {
   return { method, url: '/api/dev/partner-payment/auth-check', headers: authorization
-    ? { authorization } : {} };
+    ? { authorization } : {}, socket: { remoteAddress: '127.0.0.1' } };
 }
 
 test('auth-check endpoint is read-only and returns no account identifiers', async () => {
@@ -57,4 +57,50 @@ test('missing server auth configuration and unsupported methods do not authentic
   const wrongMethod = response();
   await handle(req('POST', 'Bearer SYNTH-TOKEN'), wrongMethod);
   assert.equal(wrongMethod.status, 405);
+});
+
+test('loopback diagnostic exposes only an allowlisted code and opaque correlation ID', async () => {
+  const sensitive = 'SYNTH-UID secret@example.invalid token-secret';
+  const events = [];
+  const handle = createPartnerPaymentAuthCheckHandler({
+    diagnosticsEnabled: true,
+    correlationIdFactory: () => 'corr-synthetic-1',
+    onDiagnostic: event => events.push(event),
+    authenticatePartnerPayment: async () => { const error = Error(sensitive); error.code = 'EMAIL_NOT_VERIFIED'; throw error; }
+  });
+  const res = response();
+  await handle(req('GET', 'Bearer SYNTH-SENSITIVE-TOKEN'), res);
+  assert.equal(res.status, 403);
+  assert.deepEqual(JSON.parse(res.body), {
+    error: 'Payment authorization denied', code: 'EMAIL_NOT_VERIFIED', correlationId: 'corr-synthetic-1'
+  });
+  assert.equal(res.headers['X-Correlation-ID'], 'corr-synthetic-1');
+  assert.deepEqual(events, [{ correlationId: 'corr-synthetic-1', stage: 'EMAIL_NOT_VERIFIED' }]);
+  assert.doesNotMatch(res.body + JSON.stringify(events), /SYNTH-UID|secret@example|token-secret|SENSITIVE-TOKEN/);
+});
+
+test('diagnostic detail is hidden outside loopback even when enabled', async () => {
+  const events = [];
+  const handle = createPartnerPaymentAuthCheckHandler({
+    diagnosticsEnabled: true, onDiagnostic: event => events.push(event),
+    authenticatePartnerPayment: async () => { const error = Error('secret'); error.code = 'PARTNER_UID_NOT_ALLOWLISTED'; throw error; }
+  });
+  const request = req('GET', 'Bearer SYNTH-TOKEN'); request.socket.remoteAddress = '192.0.2.3';
+  const res = response();
+  await handle(request, res);
+  assert.deepEqual(JSON.parse(res.body), { error: 'Payment authorization denied' });
+  assert.equal(res.headers['X-Correlation-ID'], undefined);
+  assert.deepEqual(events, []);
+});
+
+test('malformed authorization is distinguished from a missing token without echoing input', async () => {
+  const handle = createPartnerPaymentAuthCheckHandler({ diagnosticsEnabled: true,
+    correlationIdFactory: () => 'corr-request-shape', authenticatePartnerPayment: async () => {
+      throw Error('must not authenticate malformed header');
+    } });
+  const res = response();
+  await handle(req('GET', 'Basic SYNTH-SECRET'), res);
+  assert.equal(res.status, 400);
+  assert.equal(JSON.parse(res.body).code, 'AUTH_REQUEST_FORMAT_INVALID');
+  assert.doesNotMatch(res.body, /SYNTH-SECRET|Basic/);
 });

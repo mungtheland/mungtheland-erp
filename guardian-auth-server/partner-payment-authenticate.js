@@ -1,6 +1,6 @@
 'use strict';
 
-const { createGuardianAuthenticator } = require('./authenticate');
+const { createGuardianAuthenticator, authFailure } = require('./authenticate');
 const { createPartnerPaymentConfirmationPlan } = require('./partner-payment-security');
 const PARTNER_ALLOWLIST_ENV = 'MD_PAYMENT_PARTNER_SUBJECT_IDS';
 const ALLOWED_SIGN_IN_PROVIDERS = new Set(['google.com', 'password']);
@@ -15,9 +15,9 @@ function validPartnerSubjectIds(ids) {
 function readPartnerSubjectIds(env = process.env) {
   let ids;
   try { ids = JSON.parse(env?.[PARTNER_ALLOWLIST_ENV] || ''); }
-  catch (_) { throw Error('Partner payment authentication configuration is invalid'); }
+  catch (_) { throw authFailure('PARTNER_AUTH_NOT_CONFIGURED','Partner payment authentication configuration is invalid'); }
   if (!validPartnerSubjectIds(ids))
-    throw Error('Partner payment authentication configuration is invalid');
+    throw authFailure('PARTNER_AUTH_NOT_CONFIGURED','Partner payment authentication configuration is invalid');
   return Object.freeze([...ids]);
 }
 
@@ -31,9 +31,24 @@ function createFirebasePartnerAccountStore({ firebaseAuth, partnerSubjectIds } =
     async findByFirebaseUid(uid) {
       if (!allowed.includes(uid)) return null;
       let user;
-      try { user = await firebaseAuth.getUser(uid); } catch (_) { return null; }
-      if (!user || typeof user.email !== 'string' || user.emailVerified !== true || user.disabled === true)
-        return { partnerSubjectId: uid, email: user?.email || '', role: 'co-owner', status: 'inactive' };
+      try { user = await firebaseAuth.getUser(uid); } catch (error) {
+        const code = error?.code;
+        if (code === 'auth/user-not-found') throw authFailure('PARTNER_ACCOUNT_NOT_FOUND');
+        if (code === 'auth/insufficient-permission' || code === 'app/insufficient-permission')
+          throw authFailure('AUTH_SERVER_PERMISSION_DENIED');
+        if (code === 'app/invalid-credential' || code === 'auth/invalid-credential')
+          throw authFailure('AUTH_SERVER_CREDENTIALS_UNAVAILABLE');
+        if (code === 'auth/network-request-failed' || code === 'app/network-error')
+          throw authFailure('AUTH_PROVIDER_UNAVAILABLE');
+        throw authFailure('PARTNER_ACCOUNT_LOOKUP_FAILED');
+      }
+      if (!user) throw authFailure('PARTNER_ACCOUNT_NOT_FOUND');
+      if (user.disabled === true)
+        return { partnerSubjectId: uid, email: user.email || '', role: 'co-owner', status: 'inactive', failureCode: 'PARTNER_ACCOUNT_DISABLED' };
+      if (typeof user.email !== 'string' || !user.email)
+        return { partnerSubjectId: uid, email: '', role: 'co-owner', status: 'inactive', failureCode: 'PARTNER_ACCOUNT_EMAIL_MISSING' };
+      if (user.emailVerified !== true)
+        return { partnerSubjectId: uid, email: user.email, role: 'co-owner', status: 'inactive', failureCode: 'PARTNER_ACCOUNT_EMAIL_UNVERIFIED' };
       return { partnerSubjectId: uid, email: user.email, role: 'co-owner', status: 'active' };
     }
   });
@@ -57,7 +72,7 @@ function createPartnerPaymentAuthenticator({
     verifyIdToken: async (idToken, checkRevoked) => {
       const claims = await firebaseAuth.verifyIdToken(idToken, checkRevoked);
       if (!ALLOWED_SIGN_IN_PROVIDERS.has(claims?.firebase?.sign_in_provider))
-        throw Error('Authentication failed');
+        throw authFailure('AUTH_PROVIDER_NOT_ALLOWED');
       return claims;
     }
   };
@@ -68,10 +83,14 @@ function createPartnerPaymentAuthenticator({
     onDiagnostic,
     accountStore: {
       findByFirebaseUid: async uid => {
-        if (!allowed.includes(uid)) return null;
+        if (!allowed.includes(uid)) throw authFailure('PARTNER_UID_NOT_ALLOWLISTED');
         const record = await accountStore.findByFirebaseUid(uid);
-        if (!record || record.status !== 'active' || record.role !== 'co-owner' ||
-            record.partnerSubjectId !== uid || typeof record.email !== 'string') return null;
+        if (!record) throw authFailure('PARTNER_ACCOUNT_NOT_FOUND');
+        if (record.status !== 'active') throw authFailure(record.failureCode || 'PARTNER_ACCOUNT_DISABLED');
+        if (record.role !== 'co-owner' || record.partnerSubjectId !== uid)
+          throw authFailure('PARTNER_ACCOUNT_MAPPING_INVALID');
+        if (typeof record.email !== 'string' || !record.email)
+          throw authFailure('PARTNER_ACCOUNT_EMAIL_MISSING');
         return { customerId: uid, status: 'active', email: record.email };
       }
     }
@@ -80,7 +99,7 @@ function createPartnerPaymentAuthenticator({
   return async idToken => {
     const principal = await verify(idToken);
     if (!allowed.includes(principal.firebaseUid) || principal.customerId !== principal.firebaseUid)
-      throw Error('Authentication failed');
+      throw authFailure('PARTNER_ACCOUNT_MAPPING_INVALID');
     return Object.freeze({
       verified: true,
       status: 'active',

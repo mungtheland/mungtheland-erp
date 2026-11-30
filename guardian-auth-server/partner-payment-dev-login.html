@@ -27,7 +27,7 @@
   <script type="module">
     import {initializeApp} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js';
     import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,sendEmailVerification,signOut} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js';
-    import {sendVerificationEmail,refreshVerifiedPartner} from './partner-payment-login-flow.mjs';
+    import {sendVerificationEmail,refreshVerifiedPartner,safeDiagnosticCode} from './partner-payment-login-flow.mjs';
     const app=initializeApp({apiKey:'AIzaSyB_Mz4-w0Wi7HNyKYyyFKEDTlsT8y7pwOg',authDomain:'mungtheland-guardian-test.firebaseapp.com',projectId:'mungtheland-guardian-test',appId:'1:778415626572:web:c0c2307f1a241005bfd7e9'},'partner-payment-dev-login');
     const auth=getAuth(app);
     const $=id=>document.getElementById(id);
@@ -64,10 +64,11 @@
           authCheck:async token=>{
             const response=await fetch('/api/dev/partner-payment/auth-check',{headers:{Authorization:'Bearer '+token},cache:'no-store'});
             let body={};try{body=await response.json();}catch(_){}
-            return {authorized:response.ok&&body.authenticated===true&&body.paymentConfirmationAuthorized===true};
+            return {authorized:response.ok&&body.authenticated===true&&body.paymentConfirmationAuthorized===true,
+              code:safeDiagnosticCode(body.code),httpStatus:response.status};
           }
         });
-        show(result.status==='EMAIL_UNVERIFIED'?'이메일 인증이 아직 확인되지 않았습니다. 메일 인증 후 다시 갱신하세요.':result.status==='AUTHORIZED'?'이메일 인증 완료. 서버가 공동사업자 결제 확인 권한을 확인했습니다.':'이메일은 인증됐지만 서버 allowlist에 없는 계정입니다.');
+        show(result.status==='AUTHORIZED'?'Email verified. Server permission confirmed.':result.status==='EMAIL_UNVERIFIED'?'Email verification is pending.':result.status+'. Diagnostic code: '+(result.code||'AUTHENTICATION_FAILED'));
       }catch(_){show('상태 또는 서버 권한 확인에 실패했습니다. 인증정보는 화면에 표시하지 않았습니다.');}
       finally{render(auth.currentUser);}
     });

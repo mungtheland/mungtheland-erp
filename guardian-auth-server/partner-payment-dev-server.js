@@ -25,7 +25,13 @@ function validatePartnerPaymentDevServerConfig(env = process.env) {
 }
 
 function createPartnerPaymentDevServer({ port, authenticatePartnerPayment } = {}) {
-  const handleAuthCheck = createPartnerPaymentAuthCheckHandler({ authenticatePartnerPayment });
+  const handleAuthCheck = createPartnerPaymentAuthCheckHandler({
+    authenticatePartnerPayment,
+    diagnosticsEnabled: true,
+    onDiagnostic: ({ correlationId, stage }) => {
+      process.stderr.write(`[partner-login] correlation=${correlationId} stage=${stage}\n`);
+    }
+  });
   return http.createServer((req, res) => {
     let requestPath;
     try { requestPath = new URL(req.url, 'http://localhost').pathname; }

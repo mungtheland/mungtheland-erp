@@ -39,6 +39,29 @@ test('verification refresh reloads user before reading emailVerified and forces 
   assert.deepEqual(calls, ['reload']);
 });
 
+test('authorization diagnostic code survives the browser helper without exposing auth material', async () => {
+  const { refreshVerifiedPartner } = await import('./partner-payment-login-flow.mjs');
+  const result = await refreshVerifiedPartner({ emailVerified: true }, {
+    reload: async () => {}, getIdToken: async () => 'SYNTH-PRIVATE-TOKEN',
+    authCheck: async token => {
+      assert.equal(token, 'SYNTH-PRIVATE-TOKEN');
+      return { authorized: false, code: 'PARTNER_UID_NOT_ALLOWLISTED', httpStatus: 403 };
+    }
+  });
+  assert.deepEqual(result, { status: 'AUTH_CHECK_DENIED', emailVerified: true,
+    code: 'PARTNER_UID_NOT_ALLOWLISTED' });
+  assert.doesNotMatch(JSON.stringify(result), /SYNTH-PRIVATE-TOKEN|UID-A|@example\.invalid/);
+});
+
+test('unrecognized server diagnostics collapse to a fixed safe code', async () => {
+  const { refreshVerifiedPartner } = await import('./partner-payment-login-flow.mjs');
+  const result = await refreshVerifiedPartner({ emailVerified: true }, {
+    reload: async () => {}, getIdToken: async () => 'SYNTH-TOKEN',
+    authCheck: async () => ({ authorized: false, code: 'secret@example.invalid' })
+  });
+  assert.equal(result.code, 'AUTHENTICATION_FAILED');
+});
+
 test('screen wires explicit email verification, state reload, forced token refresh, and no credential logging', async () => {
   const html = await readFile(join(__dirname, 'partner-payment-dev-login.html'), 'utf8');
   assert.match(html, /sendEmailVerification/);
