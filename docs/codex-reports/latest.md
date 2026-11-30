@@ -1,38 +1,41 @@
 # Codex work report
 
-- Step: auth-verifyidtoken-diag
-- Work time (KST): 2026-11-30T16:32:13.132+09:00
+- Step: firebase-admin-impersonation
+- Work time (KST): 2026-11-30T17:25:33.055+09:00
 - Branch: feature/staff-attendance-desktop
-- Implementation commit: 8e2e0cc375047efe619f5e9818a87f4a2b85258f
-- Implementation push: pushed
-- History: history/20261130T163213132-auth-verifyidtoken-diag-8e2e0cc37504.md
+- Implementation commit: 6faed1e5a3caf7ebbcde28d587e0ef38e456327e
+- Implementation push: not-pushed
+- History: history/20261130T172533055-firebase-admin-impersonation-6faed1e5a3ca.md
 
 ## Changed files
 
-- guardian-auth-server/authenticate.js
-- guardian-auth-server/partner-payment-authenticate.test.js
-- guardian-auth-server/partner-payment-login-flow.mjs
-- guardian-auth-server/partner-payment-login-flow.test.cjs
+- guardian-auth-server/firebase-admin-impersonated-credential.js
+- guardian-auth-server/firebase-admin-impersonated-credential.test.js
+- guardian-auth-server/local-server.js
+- guardian-auth-server/package-lock.json
+- guardian-auth-server/package.json
+- guardian-auth-server/partner-payment-dev-server.js
+- guardian-auth-server/partner-payment-dev-server.test.js
+- package.json
 
 ## Tests
 
 | Command | Status | Passed | Failed | Not run |
 | --- | --- | ---: | ---: | ---: |
-| node --test auth and partner login focused suite | executed | 39 | 0 | 0 |
+| node --test Firebase Admin and partner login focused suite | executed | 35 | 0 | 0 |
 | npm.cmd run check | executed | 1 | 0 | 0 |
 | npm.cmd run test:ci | executed | 1 | 0 | 0 |
-| ADC principal exact identity verification | not run | 0 | 0 | 1 |
-| live Firebase token verification reproduction | not run | 0 | 0 | 1 |
+| Existing ADC runtime impersonation token probe | executed | 1 | 0 | 0 |
 
-- Totals: passed 41, failed 0, not run 2
+- Totals: passed 38, failed 0, not run 0
 
 ## Change summary
 
-- SERVICE_DISABLED was previously classified as a disabled API without checking its service name.
-- The classifier now identifies identitytoolkit.googleapis.com explicitly and marks other or absent service names as unknown.
-- Firebase Admin SDK 14.5.0 verifyIdToken with revocation checking performs an Auth account lookup through the Identity Toolkit accounts:lookup endpoint.
-- Read-only Service Usage inspection reports Identity Toolkit enabled; available OAuth scopes include cloud-platform and spreadsheets.
-- Server source pins the test project and uses application default credentials; exact live server principal could not be verified because account identity was unavailable without broader scope.
+- Firebase Admin development credentials now impersonate the pinned test-project service identity without a key.
+- The Auth Admin app uses the dedicated credential; Sheets and Firestore clients retain their independent existing ADC paths.
+- The Firebase Admin token checkRevoked option remains true and project ID stays pinned to the test project.
+- An initial IAM Credentials request identified the ADC OAuth client project as the consumer; a per-client quota project override corrected the consumer without editing ADC.
+- The runtime impersonation probe successfully obtained a short-lived service access token; no token or identity data was emitted.
 
 ## Failure causes
 
@@ -40,13 +43,13 @@
 
 ## Remaining risks
 
-- The running local server process may have inherited credentials different from the current shell; exact process credential identity remains unverified.
-- The current local OAuth identity could not be recovered through existing scopes; no additional consent was requested.
-- No real token verification request was replayed, so the original user-facing failure was not reproduced.
-- No Firebase, IAM, OAuth, project, or API settings were changed.
+- Actual co-owner browser login and Firebase Auth verifyIdToken with a real ID token were not performed.
+- Running development server processes must be restarted manually to load the new code.
+- No IAM or API setting changes were made; the existing service account role and API state were accepted as confirmed by the user.
+- No Firebase Auth user lookup, payment write, issuance, Sheets write, Firestore write, or production deployment was performed.
 
 ## Recommended next work
 
-- If the error persists, inspect only the sanitized service-specific diagnostic after restarting the local development server with the intended existing ADC context.
-- If permissions or scopes must change, report the exact minimum change and obtain approval before modifying configuration.
-- Keep token verification and revocation checks enabled.
+- Restart the intended loopback development server and confirm it reaches the ready message without a safe startup error.
+- Have a co-owner perform the existing login and email-verification flow, then confirm the read-only authorization check succeeds.
+- Verify the three non-partner accounts remain denied and keep verifyIdToken(token, true) enabled.
