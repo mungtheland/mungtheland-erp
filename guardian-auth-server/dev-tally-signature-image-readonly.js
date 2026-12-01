@@ -161,7 +161,7 @@ async function checkDevSignatureImageBytes({
  if(!extraction.links)return result('DEV_SIGNATURE_RESPONSE_LINKS_REQUIRE_REVIEW',
   extraction.summary);
  const links=extraction.links;
- const hashes=new Set(),mimes={png:0,jpeg:0,webp:0};
+ const hashCounts=new Map(),mimes={png:0,jpeg:0,webp:0};
  let checked=0;
  for(const signedUrl of links){
   // The URL is a sensitive capability: pass only to validated storage.tally.so
@@ -177,13 +177,30 @@ async function checkDevSignatureImageBytes({
   const mime=imageMime(r.body);
   if(!mime)
    return result('DEV_SIGNATURE_IMAGE_MAGIC_OR_SIZE_INVALID',{checkedCount:checked});
-  hashes.add(createHash('sha256').update(r.body).digest('hex'));
+  const hash=createHash('sha256').update(r.body).digest('hex');
+  hashCounts.set(hash,(hashCounts.get(hash)||0)+1);
   mimes[mime.split('/')[1]]++;
   checked++;
  }
+ // Hashes and signed URLs remain memory-only; return count histogram only.
+ // 12 files / 10 hashes does NOT reveal whether there are two repeated
+ // pairs or one triple. A grouped histogram distinguishes them without
+ // exposing which response, person, file URL or raw hash matches.
+ const duplicateSizeCounts={};
+ let duplicateGroupCount=0,duplicateExtraFiles=0;
+ for(const count of hashCounts.values()){
+  if(count<2)continue;
+  duplicateGroupCount++;
+  duplicateExtraFiles+=count-1;
+  duplicateSizeCounts[String(count)]=(duplicateSizeCounts[String(count)]||0)+1;
+ }
  return result('DEV_SIGNATURE_IMAGE_BYTES_OBSERVED_ONLY',{
   signatureFileBytesReadable:true,signatureImageMagicVerified:true,
-  inspectedImageCount:checked,distinctImageHashCount:hashes.size,
+  inspectedImageCount:checked,distinctImageHashCount:hashCounts.size,
+  duplicateImageGroupCount:duplicateGroupCount,
+  duplicateImageExtraFileCount:duplicateExtraFiles,
+  duplicateImageGroupSizes:Object.freeze(duplicateSizeCounts),
+  duplicateImageContentRequiresManualReview:duplicateGroupCount>0,
   observedMimeCounts:Object.freeze(mimes),
   filesWritten:0
  });
