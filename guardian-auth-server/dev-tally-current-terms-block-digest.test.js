@@ -379,7 +379,7 @@ test('standalone HEADING1 contract header is read as a static clause marker',()=
 
 test('invalid TEXT schema reports fixed failure reason only, not original data',()=>{
  const forms=[
-  {schema:[['제1조',true]],
+  {schema:[['제1조','PRIVATE-CONTRACT-CONTENT'.repeat(1000)]],
    code:'RUN_HAS_UNSUPPORTED_METADATA_TYPE'},
   {schema:[[['제1조']],{privateName:'PRIVATE-CONTRACT-CONTENT'}],
    code:'CONTAINER_HAS_NON_ARRAY_ITEM'},
@@ -405,9 +405,9 @@ test('TEXT-only failure reason count separate from non-TEXT types',()=>{
  const x=fixture();
  x.blocks=[
   {uuid:'safe-invalid-text',type:'TEXT',
-   payload:{safeHTMLSchema:[['TEXT',42]]}},
+   payload:{safeHTMLSchema:[['TEXT','PRIVATE_METADATA'.repeat(1000)]]}},
   {uuid:'safe-invalid-title',type:'TITLE',
-   payload:{safeHTMLSchema:[['TITLE',false]]}}
+   payload:{safeHTMLSchema:[['TITLE','PRIVATE_METADATA'.repeat(1000)]]}}
  ];
  const r=inspect(x);safe(r);
  assert.equal(r.safeHtmlSchemaInvalidCount,2);
@@ -450,15 +450,26 @@ test('mixed array and object formatting metadata preserve only the visible first
  assert.equal(r.expectedEffectiveDateMentionedInText,true);
  assert.equal(r.displayedTermsAtSubmissionVerified,false);
 });
-test('metadata primitives still fail closed without inferring contractual acceptance',()=>{
- for(const meta of [true,7,'PRIVATE-CONTRACT-CONTENT']){
+test('scalar formatting metadata types are ignored and only visible first string is used',()=>{
+ for(const meta of [true,false,0,7,'PRIVATE-CONTRACT-CONTENT']){
   const f=fixture();
   f.blocks=[{uuid:'tally-primitive-format-metadata',type:'TEXT',
    payload:{safeHTMLSchema:[['제1조',meta]]}}];
   const r=inspect(f);safe(r);
-  assert.equal(r.safeHtmlSchemaTextBlockInvalidCount,1);
-  assert.equal(r.safeHtmlSchemaTextInvalidReasons.RUN_HAS_UNSUPPORTED_METADATA_TYPE,1);
-  assert.deepEqual(r.possibleClauseNumbers,[]);
+  assert.equal(r.safeHtmlSchemaTextBlockInvalidCount,0);
+  assert.equal(r.safeHtmlSchemaPrimitiveMetadataRunCount,1);
+  assert.equal(r.safeHtmlSchemaPrimitiveMetadataTypes[typeof meta],1);
+  assert.deepEqual(r.possibleClauseNumbers,[1]);
   assert.equal(r.passIssuable,false);
+  assert.equal(JSON.stringify(r).includes('PRIVATE-CONTRACT-CONTENT'),false);
  }
+});
+test('oversized scalar metadata remains rejected without leaking it',()=>{
+ const f=fixture();
+ f.blocks=[{uuid:'oversized-metadata',type:'TEXT',
+  payload:{safeHTMLSchema:[['제1조','PRIVATE-CONTRACT-CONTENT'.repeat(1000)]]}}];
+ const r=inspect(f);safe(r);
+ assert.equal(r.safeHtmlSchemaTextBlockInvalidCount,1);
+ assert.equal(r.safeHtmlSchemaTextInvalidReasons.RUN_HAS_UNSUPPORTED_METADATA_TYPE,1);
+ assert.deepEqual(r.possibleClauseNumbers,[]);
 });
