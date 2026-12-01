@@ -136,7 +136,15 @@ async function main(){
   const devIntakeSpreadsheetId='1E0HjSRuAkiX1MNJBCllhewOH1kJ8pxHRHbVpccBFHnk';
   const verifyIntakeSubmission=async submissionId=>{
    if(!/^[A-Za-z0-9._:-]{1,160}$/.test(submissionId))return false;
-   const response=await sheets.spreadsheets.values.get({spreadsheetId:devIntakeSpreadsheetId,range:"'시트1'!A1:A1000"});
+   let response;
+   try{
+    response=await sheets.spreadsheets.values.get({spreadsheetId:devIntakeSpreadsheetId,range:"'시트1'!A1:A1000"});
+   }catch(error){
+    const code=Number(error?.code||error?.response?.status);
+    const diagnostic=code===403?'DEV_INTAKE_SHEETS_ACCESS_DENIED':code===404?'DEV_INTAKE_SHEET_NOT_FOUND':code===401?'DEV_INTAKE_SHEETS_UNAUTHORIZED':code===429?'DEV_INTAKE_SHEETS_RATE_LIMIT':'DEV_INTAKE_SHEETS_READ_FAILED';
+    process.stderr.write('[dev-intake-link] '+diagnostic+'\\n'.replace('\\n','\n'));
+    throw Error('DEV_INTAKE_LOOKUP_FAILED');
+   }
    const rows=response.data.values||[];
    if(rows[0]?.[0]!=='Submission ID')return false;
    return rows.slice(1).filter(row=>row[0]===submissionId).length===1;
