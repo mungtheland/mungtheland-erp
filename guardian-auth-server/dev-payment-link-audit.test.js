@@ -26,7 +26,7 @@ function sheetsFixture({payments=[],intakes=[['Submission ID'],[TEST_INTAKE]],de
 }
 async function withStore(run){
  const directory=await fs.mkdtemp(path.join(os.tmpdir(),'mungtheland-dev-audit-'));
- await fs.chmod(directory,0o700);
+ if(process.platform!=='win32')await fs.chmod(directory,0o700);
  try{
   const store=createDevUniqueIntakeTokenStore({directory});
   assert.equal(await store.storeTokenOnce({token:VALID_TOKEN,intakeSubmissionId:TEST_INTAKE,environment:'DEV'}),true);
@@ -34,7 +34,7 @@ async function withStore(run){
  }finally{await fs.rm(directory,{recursive:true,force:true});}
 }
 const row=(submissionId,token)=>[submissionId,'respondent-test','2026-12-01 00:00:00',token];
-test('a real DEV-issued token resolves uniquely to intake ID, but never approves payment',async()=>{
+test('a token issued in an isolated DEV store resolves uniquely, but never approves payment',async()=>{
  await withStore(async directory=>{
   const f=sheetsFixture({payments:[row('payment-valid',VALID_TOKEN)]});
   const result=await audit({sheets:f.sheets,directory});
@@ -51,7 +51,7 @@ test('a missing token and a fabricated token are rejected',async()=>{
   assert.ok(result.every(x=>x.status==='NEEDS_REVIEW'&&x.paymentEligible===false&&x.writes===0));
  });
 });
-test('a replayed real token across two payments fails closed',async()=>{
+test('a replayed issued token across two payments fails closed',async()=>{
  await withStore(async directory=>{
   const f=sheetsFixture({payments:[row('payment-1',VALID_TOKEN),row('payment-2',VALID_TOKEN)]});
   const result=await audit({sheets:f.sheets,directory});
