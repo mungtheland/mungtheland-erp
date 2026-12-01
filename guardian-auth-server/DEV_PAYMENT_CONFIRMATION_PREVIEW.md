@@ -1,0 +1,39 @@
+# 멍더랜드 DEV 결제 확인 사전검증 — 개발 상태
+
+이 문서는 **DEV 전용** 결제 확인 사전검증 코드의 범위와 남은 구현을 기록합니다. 기존 운영용 Tally, 실결제 승인, 이용권 발급은 수정하거나 실행하지 않습니다.
+
+## 현재 연결된 기능
+
+- `/dev/payment-review`: Firebase 공동사업자 로그인 상태에서 DEV 결제 응답과 입소 신청 연결을 조회합니다.
+- `/api/dev/payment-confirmation/preview?paymentSubmissionId=<DEV_ID>`: 읽기 전용으로 해당 결제 응답의 *사전검증*을 수행합니다. Firebase ID 토큰은 `Authorization: Bearer` 헤더에만 사용합니다.
+- `dev-payment-confirmation-dry-run.js`: 기존 `partner-payment-security.js`의 승인 정책을 재사용합니다. 독립적인 ERP 승인, 서명 계약, 결제 증빙, 완전한 결제 이력이 모두 서버에서 확인될 때만 `PLAN_ONLY`를 돌려줍니다. 이 상태도 실제 승인이나 발급이 아닙니다.
+- `dev-payment-confirmation-preview-http.js`: 루프백·호스트·Origin·메서드·Firebase 인증 조건으로 조회를 제한하고, 승인/발급 플래그나 증빙 원문을 반환하지 않습니다.
+
+## 현재 LIVE DEV 상태와 차단 이유
+
+- 앞서 `2j2Z97L` 결제 제출이 `o9JOLlM` 입소 신청으로 연결된 것은 검증됐습니다.
+- 하지만 DEV `DEV_결제증빙_이벤트` 시트에 확인된 결제 이벤트가 없고, 별도의 **신뢰할 수 있는 ERP 승인/서명계약/실입금·카드승인 증빙 조회 포트도 미연결**입니다.
+- 따라서 현재 구동한 DEV 서버는 결제 연결 확인 후 `BLOCKED / TRUSTED_ERP_EVIDENCE_PORTS_REQUIRED`를 반환하도록 설정되어 있습니다. 결제 승인이나 이용권 발급을 허용하지 않습니다.
+- Tally의 결제수단 선택(예: 현금결제)은 실제 결제 완료 증거가 아닙니다.
+
+## 실제 확인 기능 구현 전 필수 과제
+
+1. 신뢰 가능한 ERP 입소 승인·서명계약·승인 가격·이용권 대상 조회. Tally 이름·전화번호나 사용자가 입력한 ERP ID로 자동 승인하지 않습니다.
+2. 은행 실제 입금, 카드 단말기 승인 내역 등 독립적으로 검증된 결제 증빙 연결. **현장 현금 수납은 별도 직원 확인·현금영수증/수납증빙·정책을 정한 뒤 지원**합니다.
+3. 완전하고 신뢰 가능한 기존 결제 이력 조회, 결제수단별 거래참조 중복 방지, 동일 주문 중복 승인 방지.
+4. 여러 서버나 동시 요청에도 안전한 **공유 분산 잠금/원자적 조건부 쓰기**, 쓰기 응답 불명확 시 조회 재조정, 운영 감사 로그.
+5. 실제 결제 확인 이벤트를 저장한 다음에만 이용권 발급 게이트를 평가. 데이터가 없거나 증빙 불일치면 fail-closed.
+
+## 노트북 DEV 검증
+
+```powershell
+cd "$HOME\mungtheland-dev\guardian-auth-server"
+git pull --ff-only origin feature/staff-attendance-desktop
+node --test .\dev-payment-confirmation-dry-run.test.js .\dev-payment-confirmation-preview-http.test.js .\dev-payment-review-list.test.js
+# 기존 DEV 서버를 최신 코드로 재시작한 이후 별도 PowerShell:
+node .\dev-payment-review-http-smoke.js
+```
+
+이 테스트는 실제 결제 확인이나 이용권 발급을 실행하지 않습니다.
+
+브라우저 `http://localhost:8787/dev/payment-review`에서 해당 행의 **사전검증** 버튼을 눌러 확인합니다. 연결된 결제 신청도 ERP/증빙 포트가 없으면 `검토 필요`로 표시됩니다.
