@@ -126,3 +126,56 @@ test('an audit result for a different response cannot be paired with current det
  const f=fixture({auditRows:[a('other-submission','INTAKE_REFERENCE_FOUND','VERIFIED_DEV_LINK','o9JOLlM')]});
  await assert.rejects(f.service.list(),/DEV_PAYMENT_AUDIT_SNAPSHOT_MISMATCH/);
 });
+
+
+test('missing server-issued token record is shown as fixed review-only diagnostic',async()=>{
+ const f=fixture({
+  payments:[p('private-dev-payment','A','A','PRIVATE_ORPHAN_TOKEN_123456789012345')],
+  auditRows:[{...a('private-dev-payment','NEEDS_REVIEW','TOKEN_UNVERIFIED'),
+   diagnostic:'TOKEN_FILE_MISSING'}]
+ });
+ const result=await f.service.list();
+ const row=result.rows[0];
+ assert.equal(row.status,'NEEDS_REVIEW');
+ assert.equal(row.reason,'TOKEN_UNVERIFIED');
+ assert.equal(row.linkDiagnostic,'TOKEN_FILE_MISSING');
+ assert.equal(row.intakeSubmissionId,null);
+ assert.equal(row.paymentEligible,false);
+ assert.equal(row.writes,0);
+ const raw=JSON.stringify(result);
+ assert.equal(raw.includes('PRIVATE_ORPHAN_TOKEN'),false);
+ assert.equal(raw.includes('01000000000'),false);
+});
+
+test('unknown diagnostic data cannot leak token, PII or storage paths',async()=>{
+ const malicious='Bearer PRIVATE_LINK_TOKEN_AND_STORAGE_PATH';
+ const f=fixture({
+  payments:[p('private-test-payment','A','A')],
+  auditRows:[{...a('private-test-payment','NEEDS_REVIEW','TOKEN_UNVERIFIED'),
+   diagnostic:malicious}]
+ });
+ const result=await f.service.list();
+ assert.equal(result.rows[0].linkDiagnostic,null);
+ assert.equal(JSON.stringify(result).includes(malicious),false);
+ assert.equal(result.rows[0].status,'NEEDS_REVIEW');
+});
+
+test('even a forged missing-file diagnostic on a linked row is never a payment grant',async()=>{
+ const f=fixture({auditRows:[{
+  ...a('2j2Z97L','INTAKE_REFERENCE_FOUND','VERIFIED_DEV_LINK','o9JOLlM'),
+  diagnostic:'TOKEN_FILE_MISSING'
+ }]});
+ const row=(await f.service.list()).rows[0];
+ assert.equal(row.status,'INTAKE_REFERENCE_FOUND');
+ assert.equal(row.linkDiagnostic,null);
+ assert.equal(row.paymentEligible,false);
+ assert.equal(row.writes,0);
+});
+
+test('DEV review HTML has safe staff label and no automatic orphan repair',async()=>{
+ const html=await require('node:fs/promises').readFile(
+  require('node:path').join(__dirname,'dev-payment-review.html'),'utf8');
+ assert.equal(html.includes("TOKEN_FILE_MISSING:'서버 발급 토큰 보관 파일 없음"),true);
+ assert.equal(html.includes('자동복구 금지'),true);
+ assert.equal(html.includes('Object.hasOwn(linkReviewMessages,item.linkDiagnostic)'),true);
+});
