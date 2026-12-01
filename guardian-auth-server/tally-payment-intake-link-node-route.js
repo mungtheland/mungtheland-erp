@@ -4,10 +4,10 @@
 // Handler never calls a payment/issuance writer.
 const {createDevIntakeLinkRuntime}=require('./tally-payment-intake-link-runtime');
 const {createDevIntakeLinkHttpHandler}=require('./tally-payment-intake-link-http');
-function createDevIntakeLinkNodeRoute({privateDirectory,authenticatePartnerPayment,partnerSubjectIds}={}){
+function createDevIntakeLinkNodeRoute({privateDirectory,authenticatePartnerPayment,partnerSubjectIds,verifyIntakeSubmission}={}){
  if(typeof authenticatePartnerPayment!=='function')throw Error('PARTNER_AUTH_REQUIRED');
  const runtime=createDevIntakeLinkRuntime({
-  privateDirectory,authenticate:authenticatePartnerPayment,allowedSubjectIds:partnerSubjectIds
+  privateDirectory,authenticate:authenticatePartnerPayment,allowedSubjectIds:partnerSubjectIds,verifyIntakeSubmission
  });
  const handle=createDevIntakeLinkHttpHandler({runtime});
  return async function route(req,res){
