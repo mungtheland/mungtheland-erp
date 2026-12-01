@@ -152,3 +152,70 @@ test('already-dated submission cannot be authenticated from current source',()=>
  assert.equal(r.termsEffectiveAtSubmission,false);
  assert.equal(r.currentSourceIsNotHistoricalVersion,true);
 });
+
+
+test('Tally TEXT HTML with inline span boundaries preserves clause markers and version',()=>{
+ const f=fixture();
+ f.blocks=[
+  {uuid:'tally-text-uuid-1',type:'TEXT',
+   groupType:'TEXT',payload:{html:'<p><strong>제</strong><span>1</span>조 서비스</p>'}},
+  {uuid:'tally-text-uuid-2',type:'TEXT',
+   groupType:'TEXT',payload:{html:'<div>제2조 입소</div><div>제3조 안전</div>'}},
+  {uuid:'tally-text-uuid-3',type:'TEXT',
+   groupType:'TEXT',payload:{html:'<p><span>버전 </span><b>1.0</b><span> | 시행일 </span><span>2026.12.07</span></p>'}}
+ ];
+ const r=inspect(f);safe(r);
+ assert.equal(r.currentFormBlocksDigestObserved,true);
+ assert.equal(r.textBlockCount,3);
+ assert.equal(r.textBlockHtmlStringCount,3);
+ assert.equal(r.staticHtmlFieldCount,3);
+ assert.deepEqual(r.possibleClauseNumbers,[1,2,3]);
+ assert.deepEqual(r.currentVersionTextHints,['1.0']);
+ assert.equal(r.expectedEffectiveDateMentionedInText,true);
+ assert.equal(r.actualTextOrHtmlOutput,false);
+});
+test('Tally TEXT HTML with numeric entities gets decoded for fixed non-PII markers',()=>{
+ const f=fixture();
+ f.blocks=[{uuid:'tally-text-uuid-1',type:'TEXT',
+   groupType:'TEXT',
+   payload:{html:'<p>&#xC81C;&#49;&#xC870; 약관</p><p>&#xc81c;&#50;&#xc870; 규칙</p><p>&#xBC84;&#xC804; 1.0 &#xC2DC;&#xD589;&#xC77C; 2026.12.07</p>'}
+ }];
+ const r=inspect(f);safe(r);
+ assert.deepEqual(r.possibleClauseNumbers,[1,2]);
+ assert.deepEqual(r.currentVersionTextHints,['1.0']);
+ assert.equal(r.expectedEffectiveDateMentionedInText,true);
+ assert.equal(r.staticHtmlNumericEntityCount,1);
+});
+test('question or checkbox-only contract range still cannot prove clauses',()=>{
+ const f=fixture();
+ f.blocks=[
+  {uuid:'question-content-1',type:'QUESTION',payload:{html:'제1조부터 제8조까지 동의'}},
+  {uuid:'checkbox-content-1',type:'CHECKBOX',payload:{html:'제1조부터 제8조까지 동의'}}
+ ];
+ const r=inspect(f);safe(r);
+ assert.equal(r.currentFormBlocksDigestObserved,true);
+ assert.deepEqual(r.possibleClauseNumbers,[]);
+ assert.deepEqual(r.currentVersionTextHints,[]);
+ assert.equal(r.textBlockHtmlStringCount,0);
+});
+test('empty static text diagnostics remain consistent without claiming terms absence',()=>{
+ const f=fixture();
+ f.blocks=[{uuid:'tally-text-uuid-1',type:'TEXT',
+  payload:{html:''}},{uuid:'tally-text-uuid-2',type:'TEXT',payload:{}}];
+ const r=inspect(f);safe(r);
+ assert.equal(r.currentFormBlocksDigestObserved,true);
+ assert.equal(r.textBlockCount,2);
+ assert.equal(r.textBlockHtmlStringCount,1);
+ assert.equal(r.textBlockEmptyHtmlCount,1);
+ assert.equal(r.totalStaticHtmlChars,0);
+ assert.equal(r.displayedTermsAtSubmissionVerified,false);
+});
+test('static text with arbitrary private names never appears in diagnostic fields',()=>{
+ const f=fixture();
+ f.blocks=[{uuid:'tally-text-uuid-1',type:'TEXT',
+   payload:{html:'<p>PRIVATE-CONTRACT-CONTENT PRIVATE-PHONE PRIVATE-WEBHOOK-ANSWER</p>'}}];
+ const r=inspect(f);safe(r);
+ for(const privateText of ['PRIVATE-PHONE','PRIVATE-WEBHOOK-ANSWER','PRIVATE-CONTRACT-CONTENT'])
+  assert.equal(JSON.stringify(r).includes(privateText),false);
+ assert.equal(r.currentFormBlocksDigestObserved,true);
+});
