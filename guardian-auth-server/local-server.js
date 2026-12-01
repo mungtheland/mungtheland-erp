@@ -15,6 +15,8 @@ const {createPartnerPaymentAuthenticator,createFirebasePartnerAccountStore,readP
 const {createPartnerPaymentAuthCheckHandler}=require('./partner-payment-auth-http');
 const {createDevIntakeLinkNodeRoute}=require('./tally-payment-intake-link-node-route');
 const {createDevPaymentReviewService,createDevPaymentReviewHttpHandler}=require('./dev-payment-review-list');
+const {createDevPaymentConfirmationDryRun}=require('./dev-payment-confirmation-dry-run');
+const {createDevPaymentConfirmationPreviewHttpHandler}=require('./dev-payment-confirmation-preview-http');
 const {createStaffArrivalService}=require('./staff-arrival');
 const {createStaffArrivalHttpHandler}=require('./staff-arrival-http');
 const {createStaffAttendanceService}=require('./staff-attendance');
@@ -130,6 +132,7 @@ async function main(){
  // Explicit opt-in. Never starts with production credentials or missing owner allowlist.
  let handleDevIntakeLink=null;
  let handleDevPaymentReview=null;
+ let handleDevPaymentConfirmationPreview=null;
  if(process.env.MD_DEV_INTAKE_LINK_ENABLED==='enabled'){
   if(!authenticatePartnerPayment)throw Error('DEV intake link requires configured partner Firebase authentication');
   const privateDirectory=process.env.MD_DEV_INTAKE_LINK_DIRECTORY;
@@ -161,6 +164,18 @@ async function main(){
   handleDevPaymentReview=createDevPaymentReviewHttpHandler({
    service:reviewService,authenticatePartnerPayment,
    partnerSubjectIds:readPartnerSubjectIds(process.env),
+   port:Number(process.env.PORT||8787)
+  });
+  // DEV-only confirmation PREVIEW: no authoritative ERP, signed-contract or
+  // independent settlement adapters are connected yet. This deliberately
+  // fails closed after authenticating and confirming the intake link.
+  const confirmationPreview=createDevPaymentConfirmationDryRun({
+   authenticate:authenticatePartnerPayment,
+   partnerSubjectIds:readPartnerSubjectIds(process.env),
+   readLinkedPayments:()=>reviewService.list()
+  });
+  handleDevPaymentConfirmationPreview=createDevPaymentConfirmationPreviewHttpHandler({
+   inspect:args=>confirmationPreview.inspect(args),
    port:Number(process.env.PORT||8787)
   });
  }
@@ -238,6 +253,13 @@ async function main(){
   if(requestPath==='/api/dev/payment-review/list'){
    if(!handleDevPaymentReview){res.writeHead(404,{'Cache-Control':'no-store'});res.end();return;}
    void handleDevPaymentReview(req,res).catch(()=>{
+    if(!res.headersSent)res.writeHead(503,{'Cache-Control':'no-store'});
+    if(!res.writableEnded)res.end();
+   });return;
+  }
+  if(requestPath==='/api/dev/payment-confirmation/preview'){
+   if(!handleDevPaymentConfirmationPreview){res.writeHead(404,{'Cache-Control':'no-store'});res.end();return;}
+   void handleDevPaymentConfirmationPreview(req,res).catch(()=>{
     if(!res.headersSent)res.writeHead(503,{'Cache-Control':'no-store'});
     if(!res.writableEnded)res.end();
    });return;
