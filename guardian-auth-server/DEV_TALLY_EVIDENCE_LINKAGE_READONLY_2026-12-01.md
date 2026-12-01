@@ -383,7 +383,7 @@ try {
 } finally {
   [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($p)
   Remove-Item Env:MD_DEV_TALLY_API_KEY -ErrorAction SilentlyContinue
-  Set-Clipboard -Value ''
+  Set-Clipboard -Value ' '  # Windows PowerShell은 빈 문자열을 거부할 수 있으므로 공백 한 글자로 덮어쓰기
 }
 ```
 
@@ -392,3 +392,15 @@ try {
 사용자 PC에서 마지막 확정 전체 1021 PASS 이후 신규 테스트 20+10+6+3+10 = **예상 1070개**, 1070 PASS 확정 전 전체 실행 필요.
 
 초기 신규비용 0원, 운영용 `PRzER1` 및 DEV 양식/Sheets 원본/ERP 불변.
+
+## 2026-12-01 실제 제출 ID 전체 12/12 일치 및 PowerShell 클립보드 정리 오류
+
+사용자가 로컬 PC에서 `dev-tally-rest-sheets-id-join-readonly-check.js` 실행 성공:
+- `reason:DEV_SHEET_REST_ID_SETS_MATCH_UNAUTHENTICATED_SHEET_COPY`, `submittedIdSetsEqual:true`, `apiSubmissionIdsValidated:true`.
+- `clipboardIdCount:12`, `restIdCount:12`, `matchedIdCount:12`, `missingFromTallyCount:0`, `missingFromClipboardCount:0`.
+- 이 결과는 **복사된 Sheets A2:A13과 인증된 DEV REST API의 ID 집합 일치**만 증명하며, `sheetSourceAuthenticated:false`, `webhookHmacVerified:false`, `originalSignedContractArchived:false`, `contractSignedVerified:false`, `paymentEligible:false` 유지.
+- 후속 `Set-Clipboard -Value ''` 명령에서 Windows PowerShell이 ArgumentNullException을 출력함. **ID 집합 대조 자체는 이미 성공하여 영향 없음.** 클립보드에 식별자가 남았을 수 있으므로 `Set-Clipboard -Value ' '`로 내용 덮어쓰기.
+- 일부 제출 ID가 콘솔 프롬프트에 붙여넣어져 명령어 오류로 표시됨. **제출 ID를 PowerShell 명령으로 실행하지 말 것.** 붙여넣기가 진행 중이면 Ctrl+C로 중단. 다음 테스트에서 '복사하고 Enter'의 뜻은 터미널에서 Ctrl+V가 아니라 브라우저의 시트 범위를 Ctrl+C로 복사하고 터미널에는 Enter만 누른다는 뜻임.
+- 이 결과나 오류는 운영용 Tally, DEV 시트, ERP 데이터를 변경하지 않았음. 신규 인프라 비용 0원.
+
+**재검사 불필요**. 후속 실계약 증거 연결 단계에서는 승인된 원문·제출시점의 약관/전자서명 링크·독립된 웹훅 서명 검증이 여전히 필요. 2026-11-29 테스트 12건을 2026-12-07 이후 서명한 계약으로 승격하지 않음.
