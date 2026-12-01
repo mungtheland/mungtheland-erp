@@ -16,6 +16,15 @@
 - 따라서 현재 구동한 DEV 서버는 결제 연결 확인 후 `BLOCKED / TRUSTED_ERP_EVIDENCE_PORTS_REQUIRED`를 반환하도록 설정되어 있습니다. 결제 승인이나 이용권 발급을 허용하지 않습니다.
 - Tally의 결제수단 선택(예: 현금결제)은 실제 결제 완료 증거가 아닙니다.
 
+## 2026-12-01 결제증빙 이벤트 실제 현황 및 조회 연결
+
+- 실제 DEV `DEV_결제증빙_이벤트` 시트는 헤더만 존재하며 결제 이벤트는 **0건**입니다.
+- `dev-payment-evidence-event-readiness.js`는 고정된 DEV 스프레드시트/시트에서 **GET 조회만** 수행하고, 결제 제출 ID로 이벤트를 찾습니다.
+- 입소 신청 연결을 서버에서 확인한 뒤 이벤트가 없으면 `BLOCKED / DEV_SETTLEMENT_EVIDENCE_ABSENT`를 반환합니다.
+- 이벤트가 추가되더라도 시트의 문자열만으로 실제 입금을 인증할 수 없으므로 `DEV_SETTLEMENT_EVENT_INDEPENDENT_PROOF_REQUIRED`로 처리합니다.
+- `dev-payment-confirmation-dry-run.js`와 로컬 `/api/dev/payment-confirmation/preview`에 연결했습니다. `writes:0`, `paymentEligible:false`, `passIssuable:false`를 유지합니다.
+- 이 상태는 **결제 승인 구현 완료가 아니라 사전검증 및 근거 확인 단계**입니다.
+
 ## 실제 확인 기능 구현 전 필수 과제
 
 1. 신뢰 가능한 ERP 입소 승인·서명계약·승인 가격·이용권 대상 조회. Tally 이름·전화번호나 사용자가 입력한 ERP ID로 자동 승인하지 않습니다.
@@ -29,7 +38,7 @@
 ```powershell
 cd "$HOME\mungtheland-dev\guardian-auth-server"
 git pull --ff-only origin feature/staff-attendance-desktop
-node --test .\dev-payment-confirmation-dry-run.test.js .\dev-payment-confirmation-preview-http.test.js .\dev-payment-review-list.test.js
+node --test .\dev-payment-evidence-event-readiness.test.js .\dev-payment-confirmation-dry-run.test.js .\dev-payment-confirmation-preview-http.test.js .\dev-payment-review-list.test.js
 # 기존 DEV 서버를 최신 코드로 재시작한 이후 별도 PowerShell:
 node .\dev-payment-review-http-smoke.js
 ```
