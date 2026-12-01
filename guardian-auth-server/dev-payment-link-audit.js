@@ -3,7 +3,6 @@
 const fs=require('node:fs/promises');
 const path=require('node:path');
 const {createHash}=require('node:crypto');
-const {google}=require('googleapis');
 const INTAKE_SHEET='1E0HjSRuAkiX1MNJBCllhewOH1kJ8pxHRHbVpccBFHnk';
 const PAYMENT_SHEET='1bnBBzAEOKxk_YnSKKMpCL5iBYLT9-I8Op51N8W37Z2k';
 const TOKEN=/^[A-Za-z0-9_-]{22,128}$/;
@@ -28,13 +27,22 @@ async function audit({sheets,directory}){
   throw Error('DEV_SHEET_HEADER_MISMATCH');
  const intakeCounts=new Map();
  for(const row of i.slice(1))if(ID.test(row[0]||''))intakeCounts.set(row[0],(intakeCounts.get(row[0])||0)+1);
+ // Replayed linkage tokens and duplicated payment IDs must not be treated as
+ // verified links, even if their token material matches the DEV issuance store.
+ const paymentCounts=new Map(),tokenCounts=new Map();
+ for(const row of p.slice(1)){
+  if(ID.test(row[0]||''))paymentCounts.set(row[0],(paymentCounts.get(row[0])||0)+1);
+  if(typeof row[3]==='string'&&row[3])tokenCounts.set(row[3],(tokenCounts.get(row[3])||0)+1);
+ }
  const results=[];
  for(const row of p.slice(1)){
   const submissionId=row[0];
   if(!ID.test(submissionId||''))continue;
   const token=row[3];
   let status='NEEDS_REVIEW',reason='TOKEN_MISSING',intakeSubmissionId=null;
-  if(token){
+  if(paymentCounts.get(submissionId)>1)reason='PAYMENT_SUBMISSION_DUPLICATE';
+  else if(token&&tokenCounts.get(token)>1)reason='TOKEN_REUSED_ACROSS_PAYMENTS';
+  else if(token){
    reason='TOKEN_UNVERIFIED';
    if(TOKEN.test(token)){
     try{
@@ -55,6 +63,7 @@ async function audit({sheets,directory}){
  return results;
 }
 async function main(){
+ const {google}=require('googleapis');
  const directory=process.env.MD_DEV_INTAKE_LINK_DIRECTORY;
  const auth=new google.auth.GoogleAuth({scopes:['https://www.googleapis.com/auth/spreadsheets.readonly']});
  const sheets=google.sheets({version:'v4',auth});
