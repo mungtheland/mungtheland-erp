@@ -58,6 +58,26 @@ node .\dev-erp-mapping-audit.js 2j2Z97L
 
 **남은 차단 요소:** 서명 원본·계약 버전의 검증 가능한 조회, ERP 승인·상품 가격의 신뢰 가능한 조회, 독립적인 은행/카드 수납 증빙, 원자적 중복방지 저장. 새로운 독립 신뢰 포트 없이 Tally/Sheets의 수기 상태를 승인·서명·결제 증거로 승격시키지 않습니다.
 
+## DEV ERP·서명 참조 읽기 전용 검증 (2026-12-01)
+
+- 입소 신청서 DEV Sheets `1E0HjSRuAkiX1MNJBCllhewOH1kJ8pxHRHbVpccBFHnk`의 `시트1` 53개 열을 읽기 전용으로 검사한다.
+- `dev-intake-contract-source-readiness.js`: 필수 동의 응답 AP, AR, AT, AV, AX와 서명 참조 AZ, 서명자 성함 BA를 확인한다.
+- 실제 DEV 입소 신청 `o9JOLlM`: 필수 동의 선택 5/5, HTTPS 서명 참조 있음, 서명자 성함 일치. 하지만 원본 보존·서명 무결성·계약 버전 검증은 미완료로 유지한다.
+- `dev-erp-contract-review.js`: 기존 로컬 발급 토큰으로 검증된 결제→입소 연결을 먼저 확인한 후 ERP 매핑과 서명 참조 상태를 별도 조회한다. 이름이나 전화번호로 자동 연결하지 않는다.
+- 공동사업자 인증 필수 `GET /api/dev/erp-contract/readiness?paymentSubmissionId=<ID>`를 노트북 DEV 서버에 연결하고 직원 검토 화면에 `ERP·계약 검토` 버튼을 추가했다.
+- 이번 결제 `2j2Z97L`의 ERP 연결검토 행은 현재 없으므로 `DEV_ERP_MAPPING_ROW_ABSENT`가 예상된다. 응답은 `erpApproved:false`, `contractSignedVerified:false`, `paymentEligible:false`, `passIssuable:false`, `writes:0`으로 제한된다.
+- 실제 ERP 승인과 서명 원본의 법적·기술적 유효성 검증, 실제 결제 확정, 이용권 발급은 아직 연결하지 않았다.
+
+노트북 DEV 서버를 중지한 뒤 GitHub 최신 브랜치를 받는다. 세 가지 단위 테스트 후 기존 런처로 서버를 다시 실행한다.
+
+```powershell
+cd "$HOME\mungtheland-dev\guardian-auth-server"
+git pull --ff-only origin feature/staff-attendance-desktop
+node --test .\dev-intake-contract-source-readiness.test.js .\dev-erp-contract-review.test.js .\dev-erp-contract-http.test.js
+node .\mungtheland-start-laptop-dev.js
+```
+
+별도 PowerShell에서 `node .\dev-payment-review-http-smoke.js`를 실행한다. 종료 문구는 `DEV_PAYMENT_REVIEW_HTTP_SMOKE_PASS 17 checks; no writes`다.
 ## 실제 확인 기능 구현 전 필수 과제
 
 1. 신뢰 가능한 ERP 입소 승인·서명계약·승인 가격·이용권 대상 조회. Tally 이름·전화번호나 사용자가 입력한 ERP ID로 자동 승인하지 않습니다.
