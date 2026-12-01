@@ -189,3 +189,22 @@ if ($LASTEXITCODE -ne 0) { throw 'DEV 토큰→결제→검토 경로 합성 테
 이 명령은 실제 연결된 서버/API에 접근하지 않으며 OS 임시 디렉터리에 **합성 파일만** 생성한 뒤 제거한다. 위 목록은 8+4+15+18 = **45개 테스트**가 예상된다. 과거 33개와 신규 8개의 합계만은 41개이지만, 이 명령에는 기존 발급기 테스트 4개도 추가되어 총 45개다.
 
 계약서 원본·게시 버전·웹훅 HMAC·실제 서명자·결제 증빙·ERP 승인·원자적 이용권 발급은 여전히 실운영 NO-GO. 신규 비용 0원, 운영용 Tally `PRzER1`과 운영 ERP 무수정.
+
+## 2026-12-01 신규 입소-토큰-결제-검토 통합 시험 사용자 PC 실측
+
+사용자가 아래 4개 개발용 Node.js 테스트 파일 실행 결과를 제출함:
+
+- `dev-intake-payment-critical-path-synthetic.test.js` (신규 E2E 8)
+- `tally-payment-intake-unique-store.test.js` (토큰 저장 4)
+- `dev-payment-review-list.test.js` (공동사업자 검토 화면 15)
+- `dev-payment-link-audit.test.js` (결제 토큰 연결 감사 18)
+
+결과: **45 tests / 45 pass / 0 fail / 0 skip / 0 cancelled / 0 todo**, 165.5589ms. `$LASTEXITCODE` 검사에서도 오류가 보고되지 않음.
+
+확정 범위는 **사용자 Windows PC의 합성 입소→서버 토큰 발급→결제서 연결→공동사업자 검토→정산 누락 시 발급 차단** 회귀 테스트에 한정함. 실제 DEV Tally 신규 제출, 운영 전 과정을 포함한 E2E, 정산·이용권 발급 구현 및 실증은 **아직 미실행**.
+
+다음 실제 확인: 현재 서버의 개발용 루프백 인증과 서버 토큰 저장 엔드포인트는 별도 `dev-intake-link-smoke.js`에 구현되어 있음. 이는 Firebase 공동사업자 인증을 사용해 임의의 `DEV-SMOKE-*` 테스트 ID로 **기존 DEV 서버 토큰 디렉터리에 합성 예약 파일을 생성**하고 조회·중복발급 차단·잘못된 인증 차단을 확인하는 테스트다. Tally 응답이나 운영 자료를 쓰지 않는다. 테스트 데이터가 DEV 보관 폴더에 남으므로 로컬 디렉터리 격리 및 권한 점검 없이 자동 실행하거나 운영 스토리지에 사용하지 않는다.
+
+실제 DEV Tally 신입소/결제 E2E는 새 테스트 제출의 **해당 당시 표시된 약관(버전 및 시행일 포함) 확인**이 가능하고 별도 계약 원본 증거·서명·HMAC·결제 독립 증빙을 안전하게 수집할 수 있도록 준비된 후, 운영용 `PRzER1` 무변경 전제에서 진행한다. 2026-11-29 테스트 제출을 2026-12-07 시행 계약으로 소급 승인하지 않는다.
+
+기존 4개 결제는 VERIFIED_DEV_LINK 1 / TOKEN_FILE_MISSING 2 / TOKEN_MISSING 1; 모두 `paymentEligible:false`, `passIssuable:false` 유지. 신규비용 0원, 운영 ERP 무수정.
