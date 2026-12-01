@@ -60,3 +60,12 @@ D. Add trusted readers and hash/source checks; run unit tests, read-only HTTP se
 E. Only then consider linking verified ERP approval and independently verified settlement events to payment confirmation, with an atomic issuance ledger.
 
 **Never perform real payment confirmation, issue passes, modify operating Tally forms, or change production Sheets as part of this design.**
+
+
+## 2026-12-01 verified public DEV Tally observation — version drift
+
+- Live read-only browser inspection of `https://tally.so/r/OQGrdk` found **displayed contract version 1.0** and **effective date 2026-12-07**; Articles 1–8 are present. Full observed text is recorded separately in `DEV_TALLY_FORM_TERMS_OBSERVED_2026-12-01.md`.
+- This contradicts the development fixture's **v1.1** default. Do **not** alter the form or retroactively treat the 2026-12-01 intake submission as acceptance of v1.1.
+- The original submission of `o9JOLlM` occurred before the displayed **2026-12-07** effective date. Neither the webpage's present state nor an image hash proves which text appeared at the original submission time. Require an independent historical Tally revision or submission-time exact-text artifact before contract acceptance is evaluated.
+- `dev-contract-version-observation.js` and its tests flag public-form/code version drift, later effective dates, and absence of submission-time proof. The diagnostic has **no storage or approval endpoints** and always returns `NEEDS_REVIEW` with `writes:0`.
+- Fixing a code fixture to 1.0 would align the label with the present form but **would not establish what the prior submitter signed**. Future approved terms versions must be pinned with explicit validity windows, not inferred from current web content.
