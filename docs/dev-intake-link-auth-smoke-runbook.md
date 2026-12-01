@@ -1,49 +1,68 @@
-# 멍더랜드 DEV 입소 연결 API — 실행 검증 절차
+# 멍더랜드 개발 서버 인증·연결 API 읽기 전용 점검 (2026-12-01)
 
-대상: `feature/staff-attendance-desktop`, `guardian-auth-server`. **운영용이 아님**.
+대상: `guardian-auth-server`, `feature/dev-contract-archive-design`. **운영용 Tally PRzER1/운영 ERP 금지. 신규비용 0원.**
 
-## 사전 조건
-- Node.js 22, 의존성 설치 완료
-- Firebase 테스트 프로젝트 `mungtheland-guardian-test`의 Google Application Default Credentials
-- Firebase Admin 권한 및 기존 공동사업자 인증 환경 설정
-- `MD_PAYMENT_PARTNER_SUBJECT_IDS`: Firebase UID 2개 JSON 배열
-- 공동사업자 본인의 **테스트 Firebase ID 토큰** (서버에 저장하거나 채팅에 붙여넣지 않음)
-- 파일 저장 디렉터리: 서버 로컬 절대경로, Unix 권한 0700, 운영 자료와 분리
-- 서버는 127.0.0.1에서만 리슨
+## 검증 범위
 
-## 1. 기존 단위/통합 테스트
-```bash
-cd guardian-auth-server
-npm ci
-node --test tally-payment-intake-link-token.test.js tally-payment-intake-token-crypto.test.js tally-payment-intake-unique-store.test.js tally-payment-intake-link-runtime.test.js tally-payment-intake-link-http.test.js tally-payment-intake-link-node-route.test.js
+2026-12-01 사용자 Windows PC에서 **45 tests / 45 pass / 0 fail**: 합성 입소 토큰 발급, 결제서 연결 감사, 공동사업자 검토, 정산 불명 시 결제/이용권 발급 차단.
+
+이 45건은 **합성 데이터로 실행한 로컬 단위·통합 테스트**로, 개발 서버 실제 Firebase 인증 또는 Tally 신규 제출은 아직 입증하지 않는다.
+
+기존 `dev-intake-link-smoke.js`는 임의로 만든 DEV-SMOKE-* ID로 `/dev/intake-links/issue`를 실행했으나 현재 실제 개발 서버는 `시트1` 제출 ID의 유일한 존재를 요구하므로 테스트가 실패할 수 있고 실제 토큰 저장소 쓰기까지 유발할 수 있었다. **해당 스크립트를 발급 없는 비인증·실패경로 검사로 교체했다.**
+
+### 이번 구현
+
+- `dev-intake-link-readonly-probe.mjs`: Firebase 공동사업자 ID 토큰으로 기존 `GET /api/dev/partner-payment/auth-check` 확인. 인증 통과 시 256-bit 임시 난수 토큰을 `POST /dev/intake-links/inspect`에만 보내 **미확인 토큰 조회가 거부되는지** 확인. 토큰 발급 `issue` 경로는 절대 호출하지 않음.
+- `/dev/payment-review`: 공동사업자 로그인 후 **'인증·연결 API 점검'** 버튼 추가. Firebase ID 토큰을 화면·콘솔·파일·GitHub에 출력하지 않음. 결과가 PASS여도 실제 계약·결제·이용권 발급 권한은 0.
+- `local-server.js`: `dev-intake-link-readonly-probe.mjs`만 고정 루프백 DEV 자산 경로로 제공. `GET`만 허용, 토큰/개인정보 포함하지 않음.
+- `dev-intake-link-smoke.js`: 인증 없는 GET/POST 차단, 잘못된 Firebase 토큰, 외부 Origin, GET 발급 요청 제한 총 **6개 HTTP 확인**. 보관소/Google Sheets/Tally/운영 ERP 쓰기 없음.
+- 신규 단위 테스트 `dev-intake-link-readonly-probe.test.js` 9건 및 `dev-intake-link-smoke.test.js` 2건. 현재 GitHub 코드 구문 검사 및 비식별 V8 모의 성공·실패 경로 PASS; 실제 사용자 PC 11개 테스트 미실행.
+
+## 1. Windows에서 단위 테스트 (서버·Firebase 인증 불필요)
+
+```powershell
+cd "$HOME\mungtheland-contract-check"
+if (git status --porcelain) { throw 'Git 변경 파일이 있어 중단합니다.' }
+git fetch origin feature/dev-contract-archive-design
+git switch --detach origin/feature/dev-contract-archive-design
+cd .\guardian-auth-server
+node --test .\dev-intake-link-readonly-probe.test.js .\dev-intake-link-smoke.test.js
+if ($LASTEXITCODE -ne 0) { throw '인증·읽기 전용 진단 단위 테스트 실패' }
 ```
 
-## 2. 개발 서버
-```bash
-mkdir -p /tmp/mungtheland-dev-link-store
-chmod 700 /tmp/mungtheland-dev-link-store
-export GOOGLE_CLOUD_PROJECT=mungtheland-guardian-test
-export MD_DEV_INTAKE_LINK_ENABLED=enabled
-export MD_DEV_INTAKE_LINK_DIRECTORY=/tmp/mungtheland-dev-link-store
-# 기존 guardian 테스트 UID/이메일, 공동사업자 UID 환경변수 및 ADC 별도 설정 필요
-node local-server.js
+## 2. 기존 개발 서버 재시작
+
+개발용 서버가 실행 중이면 기존 터미널에서 Ctrl+C로 중지. 위 브랜치의 `guardian-auth-server` 디렉터리에서 기존 노트북 런처를 사용:
+
+```powershell
+node .\mungtheland-start-laptop-dev.js
 ```
 
-## 3. Firebase ID 토큰을 사용한 실증
-새 터미널에서 토큰을 안전한 방식으로 환경변수 `MD_DEV_FIREBASE_ID_TOKEN`에 설정한 다음:
-```bash
-node guardian-auth-server/dev-intake-link-smoke.js
+이 런처는 Windows, `GOOGLE_CLOUD_PROJECT=mungtheland-guardian-test`, 기존 Firebase ADC 및 **이메일 확인된 공동사업자 2명+테스트 보호자 1명**을 요구한다. 선택한 계정과 DEV 디렉터리를 자식 서버에 전달한다. 사용자가 이 단계에서 새 서버 계정을 만들거나 실제 고객 자료를 입력할 필요 없음.
+
+주의: 런처가 `%LOCALAPPDATA%\Mungtheland\dev-intake-links-laptop` DEV 폴더를 새로 만들 수 있으므로 **이 폴더의 토큰 보관 결과와 기존 `$env:MD_DEV_INTAKE_LINK_DIRECTORY` 검사 결과를 동일한 보관소라고 가정하지 않는다**. 운영용 폴더 또는 실제 결제 자료와 병합하지 않는다.
+
+## 3. 비인증·차단 요청 확인 (다른 PowerShell 창, 토큰 필요 없음)
+
+```powershell
+cd "$HOME\mungtheland-contract-check\guardian-auth-server"
+node .\dev-intake-link-smoke.js
 ```
-성공 시 `PASS: issue, inspect, duplicate blocked, invalid auth blocked, payment disabled` 출력.
 
-**주의:** Firebase ID 토큰은 비밀정보이므로 명령행 인수, URL, 로그, GitHub 커밋에 넣지 않는다. 토큰 발급/검증은 운영 고객 데이터나 실제 결제·이용권 발급을 변경하지 않는다. 인증 실패 시 우회하지 말고 서버 설정 및 Firebase 계정 매핑을 확인한다.
+예상 종료 메시지: `DEV_INTAKE_LINK_READONLY_HTTP_SMOKE_PASS 6 checks; writes 0`. 개발 서버 미실행/인증 초기화 오류/API 비활성화라면 BLOCKED로 보아 중단한다.
 
-## 4. 승인 기준
-- Node 테스트 통과
-- 실 Firebase 공동사업자 ID 토큰으로 smoke PASS
-- 승인되지 않은 UID의 접근 차단 확인
-- 개발용 Tally에 검증된 연결 ID 필드 도입 후 교차 양식 검증
-- 그 전까지 결제 승인/이용권 발급 차단 유지
+## 4. 공동사업자 로그인 후 서버 Firebase 인증 점검 (브라우저)
 
-## 제한
-파일 기반 저장은 단일 서버 개발용이며 다중 인스턴스/공유 파일시스템/운영 환경에 부적합하다. 부분 기록이 남으면 자동 삭제하지 않고 수동 복구한다. 기존 서버는 로컬 전용이며 외부에서 접근 가능한 API로 배포하지 않는다.
+1. `http://localhost:8787/partner-payment-login`에서 기존 공동사업자 테스트 계정으로 로그인한다.
+2. `http://localhost:8787/dev/payment-review`로 이동한다.
+3. **'인증·연결 API 점검'** 버튼을 누른다.
+4. 기대 결과: **'인증 확인 · 알 수 없는 토큰 조회 차단 · 저장/결제/발급 0건'**. 예상과 다르면 다른 상태로 표시하며 자동 수정하지 않는다.
+
+이 버튼은 실제 발급한 토큰이 아니라 무작위 **존재하지 않는 토큰**을 조회한다. 따라서 인증과 실패 차단 검증이지, 유효한 신입소 제출 ID에 대한 **실제 발급/보관/결제서 연동 성공 증명은 아니다**.
+
+## 아직 하지 않은 실증 및 차단
+
+- 새 DEV Tally 입소 신청 1건을 실제 제출하여 시트에 고유 ID가 생기는지, 서버가 그 ID만 허용하여 정확히 한 번 토큰 발급하는지, 결제서 Hidden field에 실전달되는지 **아직 미실행**.
+- 2026-11-29 기존 테스트 계약을 2026-12-07 시행 계약으로 소급 승인하지 않는다.
+- 정산 독립 증빙, 출처 HMAC, 당시 표시된 계약서 원본 보존, 실제 서명, ERP 승인·실이용권 발급은 차단.
+- Firebase/Sheets/운영 Tally 자격증명을 채팅·로그·스크립트 인수·GitHub에 공유하지 않는다.
