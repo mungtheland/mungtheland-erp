@@ -159,3 +159,96 @@ test('invalid or writer-capable DEV link summary is fail-closed',()=>{
   assert.equal(s.writes,0);
  }
 });
+
+
+test('missing server token record is diagnosed without reporting token or payment ID',async()=>{
+ await withStore(async directory=>{
+  const token='another-never-issued-token-123456789';
+  const rows=[HEADER,row('PRIVATE_PAYMENT_MISSING_RECORD',token)];
+  const result=await auditDevPaymentRows({paymentRows:rows,
+   intakeRows:[['Submission ID'],[TEST_INTAKE]],directory});
+  assert.equal(result[0].reason,'TOKEN_UNVERIFIED');
+  assert.equal(result[0].diagnostic,'TOKEN_FILE_MISSING');
+  const summary=summarizeDevPaymentLinkAudit(result);
+  assert.equal(summary.reasonCounts.TOKEN_UNVERIFIED,1);
+  assert.equal(summary.tokenFailureDiagnosticCounts.TOKEN_FILE_MISSING,1);
+  assert.equal(JSON.stringify(summary).includes(token),false);
+  assert.equal(JSON.stringify(summary).includes('PRIVATE_PAYMENT'),false);
+  assert.equal(summary.paymentEligible,false);
+  assert.equal(summary.passIssuable,false);
+ });
+});
+
+test('revoked server token is blocked and diagnosed without disclosing it',async()=>{
+ await withStore(async directory=>{
+  const crypto=require('node:crypto');
+  const file=path.join(directory,'token-'+crypto.createHash('sha256')
+   .update(VALID_TOKEN).digest('hex')+'.json');
+  const record=JSON.parse(await fs.readFile(file,'utf8'));
+  record.revoked=true;
+  await fs.writeFile(file,JSON.stringify(record));
+  const result=await auditDevPaymentRows({paymentRows:[
+   HEADER,row('PRIVATE_PAYMENT_REVOKED',VALID_TOKEN)
+  ],intakeRows:[['Submission ID'],[TEST_INTAKE]],directory});
+  assert.equal(result[0].reason,'TOKEN_UNVERIFIED');
+  assert.equal(result[0].diagnostic,'TOKEN_REVOKED');
+  const summary=summarizeDevPaymentLinkAudit(result);
+  assert.equal(summary.tokenFailureDiagnosticCounts.TOKEN_REVOKED,1);
+  assert.equal(JSON.stringify(summary).includes('PRIVATE_PAYMENT'),false);
+ });
+});
+
+test('deleted intake reservation blocks link and has precise diagnostic',async()=>{
+ await withStore(async directory=>{
+  const crypto=require('node:crypto');
+  const file=path.join(directory,'intake-'+crypto.createHash('sha256')
+   .update(TEST_INTAKE).digest('hex')+'.json');
+  await fs.unlink(file);
+  const result=await auditDevPaymentRows({paymentRows:[
+   HEADER,row('private-payment-invalid-reservation',VALID_TOKEN)
+  ],intakeRows:[['Submission ID'],[TEST_INTAKE]],directory});
+  assert.equal(result[0].reason,'TOKEN_UNVERIFIED');
+  assert.equal(result[0].diagnostic,'RESERVATION_FILE_MISSING');
+  const summary=summarizeDevPaymentLinkAudit(result);
+  assert.equal(summary.tokenFailureDiagnosticCounts.RESERVATION_FILE_MISSING,1);
+  assert.equal(summary.writes,0);
+ });
+});
+
+test('invalid format is categorized without persisting or repairing input',async()=>{
+ await withStore(async directory=>{
+  const result=await auditDevPaymentRows({paymentRows:[
+   HEADER,row('private-payment-invalid-format','not-a-server-token')
+  ],intakeRows:[['Submission ID'],[TEST_INTAKE]],directory});
+  assert.equal(result[0].reason,'TOKEN_UNVERIFIED');
+  assert.equal(result[0].diagnostic,'TOKEN_FORMAT_INVALID');
+  const summary=summarizeDevPaymentLinkAudit(result);
+  assert.equal(summary.tokenFailureDiagnosticCounts.TOKEN_FORMAT_INVALID,1);
+  assert.equal(summary.paymentEligible,false);
+ });
+});
+
+test('missing or duplicate intake IDs remain blocked with failure count only',async()=>{
+ await withStore(async directory=>{
+  const result=await auditDevPaymentRows({paymentRows:[
+   HEADER,row('private-payment-intake-missing',VALID_TOKEN)
+  ],intakeRows:[['Submission ID']],directory});
+  assert.equal(result[0].reason,'INTAKE_SUBMISSION_UNVERIFIED');
+  assert.equal(result[0].diagnostic,'INTAKE_SHEET_REFERENCE_MISSING_OR_DUPLICATE');
+  const summary=summarizeDevPaymentLinkAudit(result);
+  assert.equal(summary.tokenFailureDiagnosticCounts.INTAKE_SHEET_REFERENCE_MISSING_OR_DUPLICATE,1);
+  assert.equal(summary.passIssuable,false);
+ });
+});
+
+test('untrusted diagnostic text never becomes output enum or secret',()=>{
+ const r=summarizeDevPaymentLinkAudit([{
+  paymentSubmissionId:'PRIVATE_ID',status:'NEEDS_REVIEW',
+  reason:'TOKEN_UNVERIFIED',diagnostic:'Bearer PRIVATE_TOKEN_NEVER_PRINT',
+  paymentEligible:false,writes:0
+ }]);
+ assert.equal(r.tokenFailureDiagnosticCounts.UNSPECIFIED,1);
+ assert.equal(JSON.stringify(r).includes('PRIVATE'),false);
+ assert.equal(r.paymentEligible,false);
+ assert.equal(r.writes,0);
+});
