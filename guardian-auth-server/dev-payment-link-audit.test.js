@@ -5,7 +5,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs/promises');
 const os=require('node:os');
 const path=require('node:path');
-const {audit,auditDevPaymentRows}=require('./dev-payment-link-audit');
+const {audit,auditDevPaymentRows,summarizeDevPaymentLinkAudit}=require('./dev-payment-link-audit');
 const {createDevUniqueIntakeTokenStore}=require('./tally-payment-intake-unique-store');
 const INTAKE_SHEET='1E0HjSRuAkiX1MNJBCllhewOH1kJ8pxHRHbVpccBFHnk';
 const PAYMENT_SHEET='1bnBBzAEOKxk_YnSKKMpCL5iBYLT9-I8Op51N8W37Z2k';
@@ -125,4 +125,37 @@ test('shared snapshots with fabricated token and duplicate payment fail closed',
   assert.deepEqual(result.map(r=>r.reason),['PAYMENT_SUBMISSION_DUPLICATE','PAYMENT_SUBMISSION_DUPLICATE']);
   assert.ok(result.every(r=>r.status==='NEEDS_REVIEW'&&r.paymentEligible===false&&r.writes===0));
  });
+});
+
+
+test('DEV link CLI summary does not expose payment IDs, intake IDs or secret tokens',()=>{
+ const results=[
+  {paymentSubmissionId:'PRIVATE_PAYMENT_1',intakeSubmissionId:'PRIVATE_INTAKE_1',
+   status:'INTAKE_REFERENCE_FOUND',reason:'VERIFIED_DEV_LINK',writes:0,paymentEligible:false,
+   token:'PRIVATE_TOKEN_ACCESS'},
+  {paymentSubmissionId:'PRIVATE_PAYMENT_2',intakeSubmissionId:null,
+   status:'NEEDS_REVIEW',reason:'TOKEN_MISSING',writes:0,paymentEligible:false}
+ ];
+ const result=summarizeDevPaymentLinkAudit(results);
+ assert.equal(result.status,'NEEDS_REVIEW');
+ assert.equal(result.responseCount,2);
+ assert.equal(result.reasonCounts.VERIFIED_DEV_LINK,1);
+ assert.equal(result.reasonCounts.TOKEN_MISSING,1);
+ assert.equal(result.paymentEligible,false);
+ assert.equal(result.passIssuable,false);
+ assert.equal(result.writes,0);
+ for(const privateValue of ['PRIVATE_PAYMENT','PRIVATE_INTAKE','PRIVATE_TOKEN'])
+  assert.equal(JSON.stringify(result).includes(privateValue),false);
+});
+test('invalid or writer-capable DEV link summary is fail-closed',()=>{
+ for(const result of [[{reason:'VERIFIED_DEV_LINK',status:'LINKED',writes:0,paymentEligible:false}],
+  [{reason:'VERIFIED_DEV_LINK',status:'INTAKE_REFERENCE_FOUND',writes:1,paymentEligible:false}],
+  [{reason:'UNEXPECTED_REASON',status:'NEEDS_REVIEW',writes:0,paymentEligible:false}],
+  null]){
+  const s=summarizeDevPaymentLinkAudit(result);
+  assert.equal(s.reason,'DEV_LINK_AUDIT_SUMMARY_UNVERIFIED');
+  assert.equal(s.passIssuable,false);
+  assert.equal(s.paymentEligible,false);
+  assert.equal(s.writes,0);
+ }
 });
