@@ -13,7 +13,7 @@ const NAME=/^mungtheland-dev-contract-evidence-[a-z0-9-]{3,60}$/;
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 const pathFor=id=>'dev/signed-contract-v1/'+hash(Buffer.from(id,'utf8'))+'.bin';
 const safe=(status,reason,other={})=>Object.freeze({
- status,reason,environment:'DEV',readOnly:status!=='PRESERVED_UNAPPROVED',
+ status,reason,environment:'DEV',readOnly:other.writes===0,
  contractSignedVerified:false,erpApproved:false,paymentEligible:false,
  passIssuable:false,...other
 });
@@ -78,7 +78,7 @@ function createDevContractGcsArchiveStore({bucket,expectedBucketName,expectedPro
     if(e?.code===412)return safe('BLOCKED','DEV_ARCHIVE_DUPLICATE_REJECTED',{writes:0});
     // A network error may have occurred AFTER the object was created.
     // No blind retry; reconcile with trusted bucket metadata by separate read.
-    return safe('NEEDS_REVIEW','DEV_ARCHIVE_WRITE_OUTCOME_UNKNOWN',{writes:0});
+    return safe('NEEDS_REVIEW','DEV_ARCHIVE_WRITE_OUTCOME_UNKNOWN',{writes:null});
    }
    try{
     const [meta]=await bucket.file(key).getMetadata();
