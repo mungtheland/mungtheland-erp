@@ -281,3 +281,82 @@ test('formatting attributes cannot fabricate displayed clauses',()=>{
  assert.equal(r.expectedEffectiveDateMentionedInText,false);
  assert.equal(r.safeHtmlSchemaRunCount,1);
 });
+
+
+test('nested safeHTMLSchema runs count actual eight clause headings',()=>{
+ const f=fixture();
+ f.blocks=Array.from({length:8},(_,i)=>({
+  uuid:'deep-schema-clause-'+i,type:'TEXT',groupType:'TEXT',
+  payload:{safeHTMLSchema:[
+    [
+      [['제',[['tag','span']]], [String(i+1),[['tag','strong']]],
+       ['조 실제 조항',[['tag','span']]]]
+    ]
+  ]}
+ }));
+ const r=inspect(f);safe(r);
+ assert.equal(r.textBlockCount,8);
+ assert.equal(r.safeHtmlSchemaTextBlockCount,8);
+ assert.equal(r.safeHtmlSchemaTextBlockInvalidCount,0);
+ assert.equal(r.safeHtmlSchemaBlockCount,8);
+ assert.equal(r.safeHtmlSchemaRunCount,24);
+ assert.deepEqual(r.possibleClauseNumbers,[1,2,3,4,5,6,7,8]);
+ assert.equal(r.currentFormBlocksDigestObserved,true);
+ assert.equal(r.displayedTermsAtSubmissionVerified,false);
+});
+
+test('formatting-only clause markers cannot fake nested displayed terms',()=>{
+ const f=fixture();
+ f.blocks=[{uuid:'nested-attrs-block',type:'TEXT',
+  payload:{safeHTMLSchema:[
+   [
+    [['PRIVATE_OTHER_TEXT',[['title','제1조부터 제8조까지'],
+      ['href','https://example.test/제3조']]]]
+   ]
+  ]}}];
+ const r=inspect(f);safe(r);
+ assert.deepEqual(r.possibleClauseNumbers,[]);
+ assert.equal(r.safeHtmlSchemaTextBlockCount,1);
+ assert.equal(r.currentVersionTextHints.length,0);
+});
+
+test('nested TEXT blocks are not conflated with TITLE or other rich text blocks',()=>{
+ const f=fixture();
+ f.blocks=[
+  {uuid:'actual-contract-text',type:'TEXT',
+   payload:{safeHTMLSchema:[[[['제1조',[]]]]]}},
+  {uuid:'form-title-copy',type:'FORM_TITLE',
+   payload:{safeHTMLSchema:[['버전 1.0',[]]]}},
+  {uuid:'question-title-copy',type:'TITLE',
+   payload:{safeHTMLSchema:[['질문입니다',[]]]}}
+ ];
+ const r=inspect(f);safe(r);
+ assert.equal(r.textBlockCount,1);
+ assert.equal(r.safeHtmlSchemaTextBlockCount,1);
+ assert.equal(r.safeHtmlSchemaBlockCount,3);
+ assert.deepEqual(r.possibleClauseNumbers,[1]);
+ assert.deepEqual(r.currentVersionTextHints,['1.0']);
+});
+
+test('over-deep nested schemas are rejected and never treated as terms',()=>{
+ const f=fixture();
+ let deep=['제1조',[]];
+ for(let i=0;i<15;i++)deep=[deep];
+ f.blocks=[{uuid:'nested-too-deep',type:'TEXT',
+  payload:{safeHTMLSchema:[deep]}}];
+ const r=inspect(f);safe(r);
+ assert.equal(r.safeHtmlSchemaTextBlockInvalidCount,1);
+ assert.deepEqual(r.possibleClauseNumbers,[]);
+ assert.equal(r.currentFormBlocksDigestObserved,true);
+ assert.equal(r.contractSignedVerified,false);
+});
+
+test('all current-form hashes remain tied to full blocks rather than parser text extraction',()=>{
+ const f=fixture();
+ f.blocks=[{uuid:'nested-hash-stable',type:'TEXT',
+  payload:{safeHTMLSchema:[[[['버전 ',[]],['1.0',[]]]]]}}];
+ const a=inspect(f),b=inspect(f);safe(a);safe(b);
+ assert.equal(a.currentFormBlocksSha256,b.currentFormBlocksSha256);
+ assert.equal(a.currentFormBlocksDigestObserved,true);
+ assert.equal(a.historicalPublishedRevisionVerified,false);
+});
