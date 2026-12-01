@@ -66,7 +66,9 @@ async function createFirebaseAdminImpersonatedCredential({
   } catch (_) {
     throw safeFailure('FIREBASE_ADMIN_SOURCE_ADC_UNAVAILABLE');
   }
-  if (!(sourceClient instanceof UserRefreshClient))
+  // Support both user ADC and keyless impersonated-service-account ADC.
+  // IAM authorization is checked by Google when the token is requested.
+  if (!(sourceClient instanceof UserRefreshClient) && !(sourceClient instanceof Impersonated))
     throw safeFailure('FIREBASE_ADMIN_SOURCE_ADC_UNAVAILABLE');
   // Scope the IAM Credentials consumer project to the pinned Firebase test
   // project on this client instance only. This does not edit ADC or the
