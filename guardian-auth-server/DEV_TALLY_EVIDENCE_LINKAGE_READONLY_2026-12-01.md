@@ -629,3 +629,46 @@ try {
 ```
 
 결과에서 `safeHTMLSchema` 필드가 발견됐는지 확인 후 현재 약관 힌트 판독. 문구가 8조 모두 확인되더라도 2026-11-29 제출 12건의 계약 유효성/당시 표시 여부를 소급 승인하지 않음. 운영용 `PRzER1` 무수정·신규비용 0원.
+
+## 2026-12-01 실제 safeHTMLSchema 중첩 구조 발견 및 파서 수정
+
+사용자 PC 실제 진단:
+
+- `DEV_CURRENT_TEXT_BLOCK_STRUCTURE_ONLY`: TEXT 16개, TEXT 모두 `safeHTMLSchema` 사용 16/16, payload root 16개 모두 객체, unknown 필드 0.
+- 중첩 형식: `payload.safeHTMLSchema#array:16`, 총 첫 단계 원소 57개, 하위 배열 및 문자열이 다중 깊이에 분포. `maxPayloadDepthCapped:26`인 이유는 기존 구조 진단이 깊이 4 이상을 인식하지 못했기 때문. 이것은 양식 오류 26건이라는 뜻이 아님.
+- `DEV_CURRENT_FORM_BLOCKS_DIGEST_ONLY`: 폼 블록 150개, SHA-256 `18e124a7d0a5ad225da9d862320b3cc9b7ce13ee7daa021d08b11c61e69e19b3` 유지. 버전 `1.0`, 시행일 `2026.12.07` 힌트 검출. 제1~8조 자동 인식은 이전 파서에서 누락.
+- 기존 `safeHtmlSchemaBlockCount:60`은 **TEXT 전용이 아니라 TEXT+TITLE 등 표시용 블록 전부의 파싱 성공 수**. `safeHtmlSchemaInvalidCount:6` 역시 표시용 블록에서 기존 파서가 해석하지 못한 중첩 구조 6건으로, 실제 계약 오류 6건이 아님.
+
+GitHub DEV 브랜치 변경:
+
+- `dev-tally-current-terms-block-digest.js`의 `safeHtmlSchemaVisibleText`를 단순 `[text, format]` 전용 파서에서 **최대 12단계 깊이의 중첩 배열 컨테이너**까지 읽는 형태로 변경. 텍스트 튜플은 **첫 번째 보이는 문자열만 사용**하고 두 번째 이후 서식 메타데이터/URL/속성값은 무조건 제외. 전체 노드/문자 개수 상한 및 형식 위반 시 조항 인식 거부.
+- `safeHtmlSchemaTextBlockCount`, `safeHtmlSchemaTextBlockInvalidCount`, `safeHtmlSchemaNestedContainerCount`, `safeHtmlSchemaMaxDepth` 신설. 기존 `safeHtmlSchemaBlockCount`는 전체 표시용 블록 집계로 유지해 과거 출력과 호환.
+- 표제용 HEADING1/HEADING2/HEADING3 타입도 정적 콘텐츠 후보에 포함. 임의 응답/서명 이미지 또는 운영용 양식은 조회하지 않음.
+- 합성 테스트 6개 추가: 중첩된 8조, 서식 속성의 가짜 조항 오탐 방지, TEXT/전체 구분, 지나치게 깊은 트리 차단, 해시 안정성, HEADING1 인식. 해당 모듈 **27/27 합성 테스트 통과(별도 V8)**. Windows PC 전체 Node 테스트는 사용자 재확인 전.
+- 마지막 문서의 예상 전체 테스트 1122개 + 이번 6개 = **예상 1128개**. 실제 전체 PASS 여부는 Windows `npm.cmd test`로만 확정.
+
+검증의 의미: 현재 GET `/forms/OQGrdk`의 **정적 블록 구조와 참고 문구를 읽는 분석 코드**를 수정한 것임. 이번 파서 변경은 폼 블록 자체를 변경하지 않으므로 이전 SHA-256이 그대로여야 함. 설령 제1~8조 힌트가 8개 모두 검출되어도 **제출시점의 게시/표시 원문, 웹훅 HMAC, 불변 저장 증거는 아직 미검증**이고 11/29 테스트는 시행일 12/07 이전이므로 정식 계약 승인 금지.
+
+로컬 안전 실행:
+
+```powershell
+cd "$HOME\mungtheland-contract-check"
+$changes = git status --porcelain
+if ($changes) { throw 'Git 변경 파일이 있어 중단합니다.' }
+git fetch origin feature/dev-contract-archive-design
+git switch --detach origin/feature/dev-contract-archive-design
+cd .\guardian-auth-server
+node --test .\dev-tally-current-terms-block-digest.test.js
+if ($LASTEXITCODE -ne 0) { throw '단위 테스트 실패' }
+$secure = Read-Host 'Tally API Key' -AsSecureString
+$ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
+try {
+  $env:MD_DEV_TALLY_API_KEY = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr)
+  node .\dev-tally-current-terms-block-digest-check.js
+} finally {
+  [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr)
+  Remove-Item Env:MD_DEV_TALLY_API_KEY -ErrorAction SilentlyContinue
+}
+```
+
+계약서 원문·고객 개인정보·서명 링크·API 키 출력/저장 금지, 신규비용 0원, 운영용 `PRzER1` 무수정, `NEEDS_REVIEW` 및 계약·결제·이용권 자동 승인 차단 유지.
