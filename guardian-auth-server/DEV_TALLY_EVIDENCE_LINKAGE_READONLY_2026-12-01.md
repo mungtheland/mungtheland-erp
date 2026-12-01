@@ -547,3 +547,41 @@ try {
 ```
 
 실제 결과에서 `TEXT` 블록 개수/HTML 문자열 개수와 조항/버전 힌트를 비교. 힌트가 계속 비면, 저장소의 raw HTML을 채팅/GitHub로 덤프하지 말고 공개 API의 키/종류/길이만 로컬 검사하여 필요한 구조 판별 수정. **향후 서명시점 계약 원문·게시 사실·HMAC 이벤트를 검증하기 전 ERP 승인/결제/발급/배포 차단 유지.** 운영용 Tally `PRzER1` 무수정, 비용 0원.
+
+## 2026-12-01 실제 DEV TEXT 블록은 있으나 payload.html이 없는 문제 — 구조 진단
+
+사용자 PC 실제 `GET /forms/OQGrdk` 진단 후 결과:
+- 폼 블록 수 `150`, 동일 SHA-256 `18e124a7d0a5ad225da9d862320b3cc9b7ce13ee7daa021d08b11c61e69e19b3` 유지, updatedAt `2026-11-29T05:02:26.000Z` 변동 없음.
+- `textBlockCount:16`인데 `textBlockHtmlStringCount:0`, `staticHtmlFieldCount:0`, `otherTextFieldsCount:1`, `totalStaticHtmlChars:0`.
+- `possibleClauseNumbers:[]`, 버전 문구 없음, 시행일 표기 없음은 **분석기 데이터 경로 불일치의 결과일 수 있으며, 계약서 전문이 없다는 증거가 아님**. 사용자 캡처에서 해당 전문이 실제로 보임.
+- Tally 공식 TEXT API 문서 https://developers.tally.so/blocks-reference/text 의 `payload.html`과 실측 반환이 다르므로 실제 **응답 구조를 확인하는 것이 우선**. 계약서 원문이나 API 응답 전체를 채팅/GitHub/로그로 복사하면 안 됨.
+
+작업: `dev-tally-text-payload-shape-readonly.js`, `.test.js`, `-check.js` 추가.
+- 기존 DEV 현재 폼 GET을 고정하여 **TEXT 블록 16개의 알려진 속성 이름의 존재 빈도, 자료형, 중첩 경로, HTML 문자열의 존재 건수만 집계**. 모든 표준 계약 문구·블록 값·사용자 응답·서명/파일 URL·개별 블록 UUID·API 키 및 임의 속성 이름 **미출력**.
+- 알려지지 않은 필드는 이름 대신 개수만 보고, 최대 중첩 깊이·배열 항목 수·응답 크기 제한 적용.
+- 우회하거나 다른 Tally 폼으로 자동 재시도하지 않고 `OQGrdk`만 GET. Tally/Sheets/ERP에 PATCH/POST/DELETE 호출 없음.
+- 합성 테스트 신규 10개 별도 V8 테스트 **10/10 PASS**, Windows 사용자 PC의 전체 Node 테스트는 미확인.
+- 지난번 전체 예상 1106건 + 신규 10개 = **예상 1116개**, PC에서 확인 전 확정 수 아님.
+
+실행:
+```powershell
+cd "$HOME\mungtheland-contract-check"
+$changes = git status --porcelain
+if ($changes) { throw '작업 트리에 변경 파일이 있어 중단합니다.' }
+git fetch origin feature/dev-contract-archive-design
+git switch --detach origin/feature/dev-contract-archive-design
+cd .\guardian-auth-server
+node --test .\dev-tally-text-payload-shape-readonly.test.js
+if ($LASTEXITCODE -ne 0) { throw '단위 테스트 실패' }
+$secure = Read-Host 'Tally API Key' -AsSecureString
+$ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
+try {
+  $env:MD_DEV_TALLY_API_KEY = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr)
+  node .\dev-tally-text-payload-shape-readonly-check.js
+} finally {
+  [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr)
+  Remove-Item Env:MD_DEV_TALLY_API_KEY -ErrorAction SilentlyContinue
+}
+```
+
+출력이 원문이 아닌 키/형식 집계만 포함하더라도 고객 계약 체결 승인 근거는 아님. `contractSignedVerified:false`, `paymentEligible:false`, `passIssuable:false`, `deploymentAllowed:false` 유지.
