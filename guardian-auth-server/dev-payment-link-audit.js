@@ -66,14 +66,43 @@ async function auditDevPaymentRows({paymentRows:p,intakeRows:i,directory}={}){
  }
  return results;
 }
+// No raw payment IDs, intake IDs or bearer-like link tokens in stdout.
+// A trusted DEV token-store link is NOT verified contract/payment settlement.
+const SAFE_REASONS=Object.freeze([
+ 'TOKEN_MISSING','TOKEN_UNVERIFIED','PAYMENT_SUBMISSION_DUPLICATE',
+ 'TOKEN_REUSED_ACROSS_PAYMENTS','INTAKE_SUBMISSION_UNVERIFIED',
+ 'VERIFIED_DEV_LINK'
+]);
+function summarizeDevPaymentLinkAudit(results){
+ if(!Array.isArray(results)||results.length>1000||
+    results.some(row=>!row||typeof row!=='object'||
+     !SAFE_REASONS.includes(row.reason)||row.paymentEligible!==false||
+     row.writes!==0||
+     !['NEEDS_REVIEW','INTAKE_REFERENCE_FOUND'].includes(row.status)))
+  return Object.freeze({
+   status:'NEEDS_REVIEW',reason:'DEV_LINK_AUDIT_SUMMARY_UNVERIFIED',
+   readOnly:true,writes:0,paymentEligible:false,passIssuable:false
+  });
+ const counts=Object.fromEntries(SAFE_REASONS.map(x=>[x,0]));
+ for(const row of results)counts[row.reason]++;
+ return Object.freeze({
+  status:'NEEDS_REVIEW',reason:'DEV_PAYMENT_LINK_COUNTS_ONLY',
+  sourceFormId:'VpJWxM',environment:'DEV',
+  responseCount:results.length,reasonCounts:Object.freeze(counts),
+  formatOrLinkReferenceOnly:true,readOnly:true,writes:0,
+  paymentEligible:false,passIssuable:false,
+  noRawPaymentIdsIntakeIdsOrTokensReturned:true
+ });
+}
+
 async function main(){
  const {google}=require('googleapis');
  const directory=process.env.MD_DEV_INTAKE_LINK_DIRECTORY;
  const auth=new google.auth.GoogleAuth({scopes:['https://www.googleapis.com/auth/spreadsheets.readonly']});
  const sheets=google.sheets({version:'v4',auth});
  const results=await audit({sheets,directory});
- for(const r of results)process.stdout.write(JSON.stringify(r)+'\n');
- process.stdout.write('DEV_PAYMENT_LINK_AUDIT_COMPLETE '+results.length+' responses; no writes\n');
+ process.stdout.write(JSON.stringify(summarizeDevPaymentLinkAudit(results))+'\n');
+ process.stdout.write('DEV_PAYMENT_LINK_AUDIT_COUNTS_ONLY; no IDs, no tokens, no writes\n');
 }
 if(require.main===module)main().catch(error=>{process.stderr.write('DEV_PAYMENT_LINK_AUDIT_FAILED '+String(error.message).replace(/[\r\n]/g,' ')+'\n');process.exitCode=1;});
-module.exports={audit,auditDevPaymentRows};
+module.exports={audit,auditDevPaymentRows,summarizeDevPaymentLinkAudit};
