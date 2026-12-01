@@ -7,7 +7,7 @@ const {FORM_ID,API_PATH,API_VERSION,PROJECT}=
  require('./dev-tally-form-metadata-readonly');
 const MAX_BODY_BYTES=8*1024*1024;
 const KEYWORDS=Object.freeze([
- 'payload','html','text','title','content','value','children','nodes',
+ 'payload','html','text','title','content','value','safeHTMLSchema','children','nodes',
  'data','richText','raw','document','body','markdown','editorState',
  'contentHtml','htmlContent','textContent','delta','paragraphs',
  'properties','blocks','node','attrs','type','groupType','groupUuid',
