@@ -8,6 +8,68 @@ const PAYMENT_SHEET='1bnBBzAEOKxk_YnSKKMpCL5iBYLT9-I8Op51N8W37Z2k';
 const TOKEN=/^[A-Za-z0-9_-]{22,128}$/;
 const ID=/^[A-Za-z0-9._:-]{1,160}$/;
 const hash=s=>createHash('sha256').update(s).digest('hex');
+
+const TOKEN_DIAGNOSTICS=Object.freeze([
+ 'TOKEN_FORMAT_INVALID','STORE_DIRECTORY_INVALID',
+ 'TOKEN_FILE_MISSING','TOKEN_FILE_UNREADABLE','TOKEN_FILE_NOT_REGULAR',
+ 'TOKEN_FILE_INVALID','TOKEN_RECORD_INVALID','TOKEN_REVOKED',
+ 'RESERVATION_FILE_MISSING','RESERVATION_FILE_UNREADABLE',
+ 'RESERVATION_FILE_NOT_REGULAR','RESERVATION_FILE_INVALID',
+ 'RESERVATION_RECORD_INVALID','UNSPECIFIED'
+]);
+// No path, token, ID or filesystem error message leaves the CLI.
+// Keep all result categories fixed to prevent accidental secret disclosure.
+const storeFailure=(code)=>Object.freeze({issue:code});
+async function readPrivateDevJson(directory,basename,prefix){
+ const file=path.join(directory,basename);
+ let stat;
+ try{stat=await fs.lstat(file);}
+ catch(e){
+  return storeFailure(e?.code==='ENOENT'?prefix+'_FILE_MISSING':
+   prefix+'_FILE_UNREADABLE');
+ }
+ if(!stat.isFile()||stat.isSymbolicLink())
+  return storeFailure(prefix+'_FILE_NOT_REGULAR');
+ if(stat.size<=0||stat.size>8192)
+  return storeFailure(prefix+'_FILE_INVALID');
+ try{
+  const raw=await fs.readFile(file,'utf8');
+  const record=JSON.parse(raw);
+  return record&&typeof record==='object'&&!Array.isArray(record)?
+   {record}:storeFailure(prefix+'_FILE_INVALID');
+ }catch(_){return storeFailure(prefix+'_FILE_INVALID');}
+}
+async function inspectDevTokenEvidence({directory,token,intakeCounts}){
+ if(!TOKEN.test(token||''))return {issue:'TOKEN_FORMAT_INVALID'};
+ try{
+  const dir=await fs.lstat(directory);
+  if(!dir.isDirectory()||dir.isSymbolicLink())
+   return {issue:'STORE_DIRECTORY_INVALID'};
+ }catch(_){return {issue:'STORE_DIRECTORY_INVALID'};}
+ const tokenHash=hash(token);
+ const t=await readPrivateDevJson(directory,'token-'+tokenHash+'.json','TOKEN');
+ if(t.issue)return {issue:t.issue};
+ const record=t.record;
+ if(record.revoked===true)return {issue:'TOKEN_REVOKED'};
+ if(record.tokenHash!==tokenHash||record.environment!=='DEV'||
+    record.revoked!==false||record.version!==1||
+    !ID.test(record.intakeSubmissionId||''))
+  return {issue:'TOKEN_RECORD_INVALID'};
+ const r=await readPrivateDevJson(directory,
+  'intake-'+hash(record.intakeSubmissionId)+'.json','RESERVATION');
+ if(r.issue)return {issue:r.issue};
+ const res=r.record;
+ if(res.tokenHash!==tokenHash||
+    res.intakeSubmissionId!==record.intakeSubmissionId||
+    res.environment!=='DEV'||res.version!==1)
+  return {issue:'RESERVATION_RECORD_INVALID'};
+ const n=intakeCounts.get(record.intakeSubmissionId);
+ if(n!==1)return {issue:'INTAKE_SHEET_REFERENCE_MISSING_OR_DUPLICATE'};
+ return {verified:true,intakeSubmissionId:record.intakeSubmissionId};
+}
+const EXTRA_DIAGNOSTICS=Object.freeze([
+ ...TOKEN_DIAGNOSTICS,'INTAKE_SHEET_REFERENCE_MISSING_OR_DUPLICATE'
+]);
 async function audit({sheets,directory}){
  if(!directory||!path.isAbsolute(directory))throw Error('PRIVATE_DEV_DIRECTORY_REQUIRED');
  async function readDevSheet(label,spreadsheetId,range){
@@ -44,25 +106,23 @@ async function auditDevPaymentRows({paymentRows:p,intakeRows:i,directory}={}){
   if(!ID.test(submissionId||''))continue;
   const token=row[3];
   let status='NEEDS_REVIEW',reason='TOKEN_MISSING',intakeSubmissionId=null;
+  let diagnostic=null;
   if(paymentCounts.get(submissionId)>1)reason='PAYMENT_SUBMISSION_DUPLICATE';
   else if(token&&tokenCounts.get(token)>1)reason='TOKEN_REUSED_ACROSS_PAYMENTS';
   else if(token){
    reason='TOKEN_UNVERIFIED';
-   if(TOKEN.test(token)){
-    try{
-     const record=JSON.parse(await fs.readFile(path.join(directory,'token-'+hash(token)+'.json'),'utf8'));
-     if(record.tokenHash===hash(token)&&record.environment==='DEV'&&record.revoked===false&&record.version===1&&ID.test(record.intakeSubmissionId||'')){
-      const reservation=JSON.parse(await fs.readFile(path.join(directory,'intake-'+hash(record.intakeSubmissionId)+'.json'),'utf8'));
-      if(reservation.tokenHash===hash(token)&&reservation.intakeSubmissionId===record.intakeSubmissionId&&reservation.environment==='DEV'&&reservation.version===1){
-       if(intakeCounts.get(record.intakeSubmissionId)===1){
-        status='INTAKE_REFERENCE_FOUND';reason='VERIFIED_DEV_LINK';intakeSubmissionId=record.intakeSubmissionId;
-       }else reason='INTAKE_SUBMISSION_UNVERIFIED';
-      }
-     }
-    }catch(_){reason='TOKEN_UNVERIFIED';}
-   }
+   const inspected=await inspectDevTokenEvidence({directory,token,intakeCounts});
+   if(inspected.verified===true){
+    status='INTAKE_REFERENCE_FOUND';reason='VERIFIED_DEV_LINK';
+    intakeSubmissionId=inspected.intakeSubmissionId;
+   }else if(inspected.issue==='INTAKE_SHEET_REFERENCE_MISSING_OR_DUPLICATE'){
+    reason='INTAKE_SUBMISSION_UNVERIFIED';
+    diagnostic=inspected.issue;
+   }else diagnostic=EXTRA_DIAGNOSTICS.includes(inspected.issue)?
+    inspected.issue:'UNSPECIFIED';
   }
-  results.push({paymentSubmissionId:submissionId,status,reason,intakeSubmissionId,paymentEligible:false,writes:0});
+  results.push({paymentSubmissionId:submissionId,status,reason,intakeSubmissionId,paymentEligible:false,writes:0,
+   ...(diagnostic?{diagnostic}:{} )});
  }
  return results;
 }
@@ -84,11 +144,19 @@ function summarizeDevPaymentLinkAudit(results){
    readOnly:true,writes:0,paymentEligible:false,passIssuable:false
   });
  const counts=Object.fromEntries(SAFE_REASONS.map(x=>[x,0]));
- for(const row of results)counts[row.reason]++;
+ const diagnostics=Object.fromEntries(EXTRA_DIAGNOSTICS.map(x=>[x,0]));
+ for(const row of results){
+  counts[row.reason]++;
+  if(row.reason==='TOKEN_UNVERIFIED'||row.reason==='INTAKE_SUBMISSION_UNVERIFIED'){
+   const kind=EXTRA_DIAGNOSTICS.includes(row.diagnostic)?row.diagnostic:'UNSPECIFIED';
+   diagnostics[kind]++;
+  }
+ }
  return Object.freeze({
   status:'NEEDS_REVIEW',reason:'DEV_PAYMENT_LINK_COUNTS_ONLY',
   sourceFormId:'VpJWxM',environment:'DEV',
   responseCount:results.length,reasonCounts:Object.freeze(counts),
+  tokenFailureDiagnosticCounts:Object.freeze(diagnostics),
   formatOrLinkReferenceOnly:true,readOnly:true,writes:0,
   paymentEligible:false,passIssuable:false,
   noRawPaymentIdsIntakeIdsOrTokensReturned:true
