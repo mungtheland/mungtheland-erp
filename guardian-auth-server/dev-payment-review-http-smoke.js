@@ -35,7 +35,8 @@ async function main(){
   ['forged Host',{headers:{Host:'untrusted.example:8787'}},403],
   ['write method',{method:'POST'},405],
   ['preview: unauthenticated',{path:'/api/dev/payment-confirmation/preview?paymentSubmissionId=2j2Z97L'},401],
-  ['preview: invalid Firebase token',{path:'/api/dev/payment-confirmation/preview?paymentSubmissionId=2j2Z97L',headers:{Authorization:'Bearer deliberately-invalid-dev-token'}},403],
+  // Invalid Firebase credentials are unauthenticated (401); a valid non-owner is forbidden (403).
+  ['preview: invalid Firebase token',{path:'/api/dev/payment-confirmation/preview?paymentSubmissionId=2j2Z97L',headers:{Authorization:'Bearer deliberately-invalid-dev-token'}},401],
   ['preview: foreign Origin',{path:'/api/dev/payment-confirmation/preview?paymentSubmissionId=2j2Z97L',headers:{Origin:'https://untrusted.example'}},403],
   ['preview: forged Host',{path:'/api/dev/payment-confirmation/preview?paymentSubmissionId=2j2Z97L',headers:{Host:'untrusted.example:8787'}},403],
   ['preview: write method',{path:'/api/dev/payment-confirmation/preview?paymentSubmissionId=2j2Z97L',method:'POST'},405],
