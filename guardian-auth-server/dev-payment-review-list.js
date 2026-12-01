@@ -30,7 +30,17 @@ function createDevPaymentReviewService({sheets,directory,auditFn=auditDevPayment
   verifyHeaders(i,HEADERS.intake,'INTAKE');
   const verified=await auditFn({paymentRows:p,intakeRows:i,directory});
   if(!Array.isArray(verified)||verified.length!==p.length-1||
-   p.slice(1).some((r,j)=>!Array.isArray(r)||!ID.test(r[0]||'')||r[0]!==verified[j].paymentSubmissionId))
+   p.slice(1).some((r,j)=>{
+    const result=verified[j];
+    return !Array.isArray(r)||!ID.test(r[0]||'')||!result||
+     r[0]!==result.paymentSubmissionId||
+     result.paymentEligible!==false||result.writes!==0||
+     !['NEEDS_REVIEW','INTAKE_REFERENCE_FOUND'].includes(result.status)||
+     typeof result.reason!=='string'||result.reason.length>80||
+     (result.status==='INTAKE_REFERENCE_FOUND'&&
+       (result.reason!=='VERIFIED_DEV_LINK'||!ID.test(result.intakeSubmissionId||'')))||
+     (result.status==='NEEDS_REVIEW'&&result.intakeSubmissionId!=null);
+   }))
    throw Error('DEV_PAYMENT_AUDIT_SNAPSHOT_MISMATCH');
   const intakes=new Map();
   for(const r of i.slice(1)){
