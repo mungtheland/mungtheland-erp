@@ -22,8 +22,12 @@ async function audit({sheets,directory}){
   readDevSheet('PAYMENT',PAYMENT_SHEET,"'DEV_결제서_응답'!A1:D1000"),
   readDevSheet('INTAKE',INTAKE_SHEET,"'시트1'!A1:A1000")
  ]);
- const p=payment.data.values||[],i=intake.data.values||[];
- if(p[0]?.[0]!=='Submission ID'||p[0]?.[3]!=='intakeLinkToken'||i[0]?.[0]!=='Submission ID')
+ return auditDevPaymentRows({paymentRows:payment?.data?.values,intakeRows:intake?.data?.values,directory});
+}
+// Shared trusted Sheets snapshots prevent an audit-to-display race. No extra requests.
+async function auditDevPaymentRows({paymentRows:p,intakeRows:i,directory}={}){
+ if(!directory||!path.isAbsolute(directory))throw Error('PRIVATE_DEV_DIRECTORY_REQUIRED');
+ if(!Array.isArray(p)||!Array.isArray(i)||p[0]?.[0]!=='Submission ID'||p[0]?.[3]!=='intakeLinkToken'||i[0]?.[0]!=='Submission ID')
   throw Error('DEV_SHEET_HEADER_MISMATCH');
  const intakeCounts=new Map();
  for(const row of i.slice(1))if(ID.test(row[0]||''))intakeCounts.set(row[0],(intakeCounts.get(row[0])||0)+1);
@@ -72,4 +76,4 @@ async function main(){
  process.stdout.write('DEV_PAYMENT_LINK_AUDIT_COMPLETE '+results.length+' responses; no writes\n');
 }
 if(require.main===module)main().catch(error=>{process.stderr.write('DEV_PAYMENT_LINK_AUDIT_FAILED '+String(error.message).replace(/[\r\n]/g,' ')+'\n');process.exitCode=1;});
-module.exports={audit};
+module.exports={audit,auditDevPaymentRows};
