@@ -237,3 +237,18 @@ test('missing or misidentified ports and non-DEV configuration fail closed',()=>
  for(const args of bad)
   assert.throws(()=>make(args),/DEV_TALLY_DURABLE_PLAN_TRUSTED_PORTS_REQUIRED/);
 });
+
+test('contradictory storage write result can never be acknowledged',async()=>{
+ const receipt=receiptPort(),db=database();
+ receipt.port.createOnce=async()=>({status:'CREATED',writes:0});
+ const ledger=createDevTallyReplayLedger({
+  db:db.db,signingSecret:SECRET,ledgerSecret:LEDGER_KEY});
+ const svc=make({mode:'SYNTHETIC_ONLY',signingSecret:SECRET,
+  receiptPort:receipt.port,
+  replayPort:{kind:'DEV_SIGNED_TALLY_REPLAY_LEDGER',
+   inspectAndRecord:x=>ledger.inspectAndRecord(x)}});
+ const r=await svc.inspect(request());safe(r);
+ assert.equal(r.wouldAcknowledge,false);
+ assert.equal(r.reason,'DEV_DURABLE_RECEIPT_NOT_RECORDED');
+ assert.equal(db.getTransactions(),0);
+});
