@@ -29,7 +29,11 @@
  <div class="bar">
   <div><h1>멍더랜드 <span class="flag">DEV · 읽기 전용</span> 결제 검토</h1>
   <p class="muted">입소 신청과 결제서의 연결 상태를 확인합니다. 승인·이용권 발급·데이터 수정 기능은 없습니다.</p></div>
-  <div><button id="refresh" type="button" disabled>검토 목록 새로고침</button></div>
+  <div>
+   <button id="auth-inspect-probe" type="button" disabled>인증·연결 API 점검</button>
+   <button id="refresh" type="button" disabled>검토 목록 새로고침</button>
+   <small id="auth-inspect-probe-status" role="status" aria-live="polite">검증 전 · 발급 기능 사용하지 않음</small>
+  </div>
  </div>
  <div class="panel" id="state" role="status" aria-live="polite">Firebase 공동사업자 로그인 상태 확인 중…</div>
  <section class="panel" id="stats" hidden aria-label="검토 현황"><div class="stats">
@@ -47,6 +51,7 @@
  <p><a href="/partner-payment-login">공동사업자 개발 로그인으로 돌아가기</a></p>
 </main>
 <script type="module">
+ import {runDevIntakeLinkReadOnlyProbe} from '/dev/intake-link-readonly-probe.mjs';
  import {initializeApp} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js';
  import {getAuth,onAuthStateChanged} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js';
  const app=initializeApp({apiKey:'AIzaSyB_Mz4-w0Wi7HNyKYyyFKEDTlsT8y7pwOg',authDomain:'mungtheland-guardian-test.firebaseapp.com',projectId:'mungtheland-guardian-test',appId:'1:778415626572:web:c0c2307f1a241005bfd7e9'},'partner-payment-dev-login');
@@ -202,7 +207,43 @@
   }finally{busy=false;$('refresh').disabled=!auth.currentUser;}
  }
  $('refresh').addEventListener('click',refresh);
+ let checkingAuthInspect=false;
+ $('auth-inspect-probe').addEventListener('click',async()=>{
+  if(checkingAuthInspect||!auth.currentUser)return;
+  checkingAuthInspect=true;
+  $('auth-inspect-probe').disabled=true;
+  $('auth-inspect-probe-status').textContent='개발 서버 인증 및 읽기 전용 조회 확인 중…';
+  try{
+   const idToken=await auth.currentUser.getIdToken();
+   const result=await runDevIntakeLinkReadOnlyProbe({
+    idToken,
+    // Generate an ephemeral, 256-bit random, unknown token. It is sent only
+    // to INSPECT and never displayed, saved, or used in ISSUE.
+    createProbeToken:()=>{
+     const bytes=new Uint8Array(32);
+     crypto.getRandomValues(bytes);
+     return btoa(String.fromCharCode(...bytes))
+      .replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+    },
+    request:(path,options)=>fetch(path,{
+     ...options,cache:'no-store',credentials:'same-origin'
+    })
+   });
+   $('auth-inspect-probe-status').textContent=result.status==='PASS'&&
+    result.writes===0&&result.paymentEligible===false&&
+    result.passIssuable===false?
+    '인증 확인 · 알 수 없는 토큰 조회 차단 · 저장/결제/발급 0건':
+    '검토 필요 · 인증 또는 개발 서버 연결 확인 ('+result.reason+')';
+  }catch(_){
+   $('auth-inspect-probe-status').textContent='검토 필요 · 개발 서버 또는 Firebase 인증 확인';
+  }finally{
+   checkingAuthInspect=false;
+   $('auth-inspect-probe').disabled=!auth.currentUser;
+  }
+ });
  onAuthStateChanged(auth,user=>{
+  $('auth-inspect-probe').disabled=!user;
+  if(!user)$('auth-inspect-probe-status').textContent='로그인 후 점검 가능';
   $('refresh').disabled=!user;
   if(!user){$('stats').hidden=true;$('review-table').hidden=true;show('로그인이 필요합니다. 아래 개발 로그인 화면에서 인증해 주세요.');}
   else void refresh();
