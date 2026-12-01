@@ -46,8 +46,11 @@ function textCandidates(blocks){
  const joined=words.join(' ').replace(/<[^>]*>/g,' ').replace(/&nbsp;/g,' ')
   .replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&amp;/g,'&')
   .replace(/\s+/g,' ');
+ // Consent wording ("제1조부터 제8조까지") is a range mention,
+ // not proof the actual clause text is displayed. Remove the whole range.
+ const withoutRanges=joined.replace(/제\s*[1-8]\s*조\s*부터\s*제\s*[1-8]\s*조\s*까지/g,'');
  const regex=/제\s*([1-8])\s*조(?!\s*부터)/g;
- for(const m of joined.matchAll(regex))seen.add(Number(m[1]));
+ for(const m of withoutRanges.matchAll(regex))seen.add(Number(m[1]));
  const versions=[];
  for(const mark of ['1.0','1.1']){
   if(new RegExp('(?:v|버전\\s*|version\\s*)'+mark.replace('.','\\.'),'i')
