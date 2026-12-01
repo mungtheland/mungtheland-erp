@@ -49,8 +49,13 @@ test('independently verified ERP, contract, receipt, history produce only a no-w
  assert.equal(JSON.stringify(x).includes('DEV-BANK-RECEIPT-A1'),false);
  assert.deepEqual(f.calls,['auth','link','app','contract','proof','history','now','decision']);
 });
-test('missing trusted port configuration never produces a confirmation',async()=>{
+test('missing trusted evidence readers block only after verifying co-owner and DEV link',async()=>{
  const f=fixture({loadSignedContract:null});const x=await f.inspect();
+ assert.equal(x.status,'BLOCKED');assert.equal(x.reason,'TRUSTED_ERP_EVIDENCE_PORTS_REQUIRED');
+ assert.equal(x.writes,0);assert.deepEqual(f.calls,['auth','link']);
+});
+test('missing authenticator blocks before any DEV read',async()=>{
+ const f=fixture({authenticate:null});const x=await f.inspect();
  assert.equal(x.status,'BLOCKED');assert.equal(x.reason,'PREFLIGHT_NOT_CONFIGURED');
  assert.equal(x.writes,0);assert.deepEqual(f.calls,[]);
 });
