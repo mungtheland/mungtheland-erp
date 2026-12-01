@@ -17,7 +17,8 @@ const response=(httpStatus,reason,extras={})=>Object.freeze({
 });
 function createDevTallyIngressDryRun({signingSecret,expectedHost,projectId=PROJECT}={}){
  if(projectId!==PROJECT||typeof expectedHost!=='string'||
-  expectedHost.length>253||!expectedHost.endsWith('.run.app')||
+  expectedHost.length>253||!expectedHost.startsWith('mungtheland-dev-')||
+  !expectedHost.endsWith('.run.app')||
   expectedHost.split('.').some(x=>!LABEL.test(x))||
   expectedHost==='run.app')
   throw Error('DEV_WEBHOOK_INGRESS_HOST_UNVERIFIED');
