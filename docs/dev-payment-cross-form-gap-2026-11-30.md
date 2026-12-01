@@ -25,3 +25,31 @@
 - 이용권 발급: 수행하지 않음
 - 운영 시트 변경: 수행하지 않음
 - 현재 결제 제출 `xVG4R95`: NEEDS_REVIEW 유지
+
+
+## 2026-12-01 실제 DEV 결제 시트 최신화 확인 (읽기 전용)
+
+- 연결된 멍더랜드 Google Sheets 계정으로 개발용 결제 스프레드시트 메타데이터 직접 조회.
+- `DEV_결제서_응답` 현재 **27열**, `A1:AA1` 헤더 확인. `D1=intakeLinkToken` 존재. 이전 2026-11-30 문서에 표시된 **26열은 구버전 정보**.
+- 개발용 결제 응답 `A2:A25`에서 **결제 제출 ID 4건, 서로 고유 4건** 발견.
+- 같은 범위 `D2:D25`에서 **연결 토큰 3건, 서로 고유 3건**, 모두 기존 `dev-payment-link-audit.js`가 허용하는 토큰 형식 `/^[A-Za-z0-9_-]{22,128}$/`에 부합.
+- **이 결과는 '토큰 열과 값의 형식'만 확인**: 실제 토큰 발급 저장소의 매핑 상태·원본 입소 Submission ID·계약 체결·정산 독립 검증과는 다름. 4건 중 1건은 연결 토큰이 없으므로 자동 매칭 금지.
+- 원본 결제 제출 ID, 연결 토큰, 이름, 전화번호, 고객 데이터는 결과/코드/로그에 기록하지 않았음. 원본 시트 및 운영 시트 쓰기 0.
+
+### 개발용 코드 안전성 개선
+
+- `guardian-auth-server/dev-payment-link-audit.js`의 기존 CLI는 결제/입소 제출 ID를 그대로 stdout에 출력했음. 이번에 `summarizeDevPaymentLinkAudit`를 추가해 reason 별 건수와 전체 건수만 표시하고 **제출 ID 및 토큰을 출력하지 않도록 변경**.
+- `auditDevPaymentRows()`의 내부 반환 자료는 유지하여 기존 코드 호출 계약을 깨지 않되 CLI는 요약만 출력. 데이터가 승인 가능하다고 판단하지 않으며 항상 `paymentEligible:false`, `passIssuable:false`, `writes:0`.
+- 회귀 합성 테스트 2건 추가. 사용자 PC에서 기존 10개 + 신규 2개 **총 12개** 실행 필요.
+- 실제 저장소 토큰 매핑이 확인될 때까지 자동 결제 승인·이용권 발급은 차단.
+
+로컬 합성 테스트:
+
+```powershell
+cd "$HOME\mungtheland-contract-check"
+if (git status --porcelain) { throw 'Git 변경 파일이 있어 중단합니다.' }
+git fetch origin feature/dev-contract-archive-design
+git switch --detach origin/feature/dev-contract-archive-design
+cd .\guardian-auth-server
+node --test .\dev-payment-link-audit.test.js .\dev-contract-synthetic-local-archive.test.js .\dev-contract-to-erp-critical-path-synthetic.test.js
+```
