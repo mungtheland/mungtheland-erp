@@ -69,3 +69,27 @@ E. Only then consider linking verified ERP approval and independently verified s
 - The original submission of `o9JOLlM` occurred before the displayed **2026-12-07** effective date. Neither the webpage's present state nor an image hash proves which text appeared at the original submission time. Require an independent historical Tally revision or submission-time exact-text artifact before contract acceptance is evaluated.
 - `dev-contract-version-observation.js` and its tests flag public-form/code version drift, later effective dates, and absence of submission-time proof. The diagnostic has **no storage or approval endpoints** and always returns `NEEDS_REVIEW` with `writes:0`.
 - Fixing a code fixture to 1.0 would align the label with the present form but **would not establish what the prior submitter signed**. Future approved terms versions must be pinned with explicit validity windows, not inferred from current web content.
+
+
+## DEV version registry implementation (synthetic only)
+
+- `dev-contract-terms-version-registry.js` exposes an immutable, **unapproved** catalog: v1.0 = current public DEV Tally observation, v1.1 = code fixture. Both show `approval: NOT_VERIFIED`; neither is an approved terms pin.
+- A separate `createDevContractTermsVersionRegistry` adapter requires a **trusted read-only** approved-terms registry and independently authenticated, immutable submission-time terms evidence. No actual adapter is implemented or connected.
+- Checks a version-specific approved pin, authority/provenance, SHA-256 of exact canonical terms bytes, SHA-256 of the original displayed terms, chronology (`approvedAt` must precede submission), and the effective-date window. Unapproved versions, missing original evidence and any mismatch fail closed.
+- Even the synthetic all-matching branch returns `status: NEEDS_REVIEW`, `contractSignedVerified:false`, `paymentEligible:false`, `passIssuable:false`, `writes:0`. A matched terms digest is not proof of identity or acceptance.
+- `dev-contract-terms-version-registry.test.js` covers version distinctions, pinning, chronology, effective windows, tampering, missing evidence, untrusted sources and fail-closed behavior.
+- Do **not** use the public-form observation as `VERIFIED_PROVIDER_INGESTION` evidence and do not approve or backdate v1.0/v1.1 automatically.
+
+Manual Windows test in the separate worktree after refreshing the branch:
+
+```powershell
+cd "$HOME\mungtheland-contract-check"
+git status --short
+git fetch origin feature/dev-contract-archive-design
+git switch --detach origin/feature/dev-contract-archive-design
+cd .\guardian-auth-server
+node --test .\dev-contract-terms-version-registry.test.js
+npm.cmd test
+```
+
+The original developer server need not be restarted; this registry is not wired to its API.
