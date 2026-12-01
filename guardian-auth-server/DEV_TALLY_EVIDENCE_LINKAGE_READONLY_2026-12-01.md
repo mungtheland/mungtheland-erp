@@ -210,3 +210,23 @@ try {
 ```
 
 오류/누락/한 페이지 범위초과/날짜차이는 `NEEDS_REVIEW`와 사유만 표시하며 데이터 수정·고객 계약 승인·요금 부과·발급은 차단. 신규 인프라 비용 0원.
+
+## 2026-12-01 실제 API 12건 질문 매핑 실증 결과
+
+사용자가 DEV 로컬 PC에서 실행한 두 공식 Tally API GET 진단 출력(비개인정보 집계) 확인:
+
+- `GET /forms/OQGrdk/questions`: 질문 **45개**, `DEV_CURRENT_QUESTIONS_OBSERVED_ONLY`, `recognizedQuestionCount:8`, `missingCategories:[]`, 중복·invalid **0**.
+- 고정한 질문 8개 모두 현재 API 결과의 questionId 및 UUID와 **정확히 일치**: `DEV_CURRENT_QUESTION_PINS_MATCH_READONLY`, `currentQuestionPinsMatch:true`, `formSchemaDriftPresent:false`.
+- 2026-11-29 KST에 완료된 DEV 테스트 제출 `GET /forms/OQGrdk/submissions`: **12건**, 예상 12건, `hasMore:false`, `invalidRecordCount:0`, 질문 세트 누락·중복 **0**.
+- 위 12건 각각에서 계약/안전/고지/응급/개인정보/홍보/전자서명/서명자명 질문 **8개 questionId 존재**: 항목별 12/12.
+- 모든 12건은 시행일 2026-12-07 이전: `preEffectiveSubmissionCount:12`. 소급 계약 승인 금지.
+- API 응답의 `responses[].answer` 본문은 이 보고·채팅·GitHub에 복사하지 않았음. 실제 signed webhook의 `fields[].key`, 이벤트 HMAC, 원본 signature 이미지 파일 바이트·해시, 제출 당시 정확한 약관 원문·개정/게시 이력은 **미검증**.
+- 기존 Google Sheets 12건의 필수 동의 TRUE와 시그니처 URL 저장 사실을 독립적으로 확인했지만, **REST 제출 ID 12개와 Sheets Submission ID 12개가 동일 집합인지 직접 조인한 검증은 아직 없음**.
+
+### 이후 우선순위
+
+1. 현재 API 8개 식별자는 **개발용 현재 구조의 스키마 검증 기준**으로만 유지. 실제 지급·발급/서명 완료 근거로 쓰지 않음.
+2. 새 비용을 수반하는 인프라 대신 기존 DEV 테스트만 대상으로 개인정보 비노출 방식으로 전자서명 **원본 파일 존재·파일형식·바이트 SHA-256**을 로컬에서 직접 검사할 수 있는지 검토. 이미지 해시가 있다고 해서 제출 당시 계약 전문이 일치하는 증거는 아님.
+3. 이후 webhook 서명검증 및 시점별 약관 원문 문제는 별도 처리. 독립된 v1.1 원문·당시 게시 증거가 확인되기 전에는 `REAL_CONTRACT_EVIDENCE_GATE_NOT_CONNECTED` 차단 유지.
+
+**본 결과를 근거로 운영 양식·Tally API·Sheets·Firestore·결제/발급을 수정하지 않았음.** 초기 신규비용 0원.
