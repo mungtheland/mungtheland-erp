@@ -118,3 +118,32 @@ npm.cmd test
 ```
 
 Expected test count: previous 786 + 9 = 795. Keep the running local DEV review server unchanged: these objects are not wired to it.
+
+
+## Pre-archive provider/terms/package binding preflight (synthetic only)
+
+- `dev-contract-archive-preflight.js` implements a **read-only, no-storage** server-side rehearsal. `inspect(intakeSubmissionId)` accepts only a DEV submission ID and does not call any write port or return raw signatures, contracts or signer names.
+- Requires **three separately trusted read-only interfaces**, none of which is connected to live services:
+  1. `submissionReader.readVerifiedSubmission`: independently authenticated, immutable submission-time provider evidence from the fixed DEV form slug `OQGrdk`, including exact version, revision ID, timestamps, displayed terms hash, five exact prompt hashes, package hash, signer declaration hash and signature image hash
+  2. `approvedTermsReader`: independently approved, immutable version pin with valid time window and exact canonical contract text bytes, plus hashes for the five approved consent prompts
+  3. `originalPackageReader.readOriginalPackageBytes`: bounded original UTF-8 JSON package with exact displayed contract text, five consent selections and full prompt texts, signature image bytes (base64), signer declaration and matching immutable form/submission references
+- Reuses `dev-contract-terms-version-registry.js` with **one captured provider evidence snapshot** so the version, chronology, signed-off canonical bytes, and SHA-256 must match. Never auto-approves Tally public v1.0 or code fixture v1.1.
+- Checks package SHA-256 against independently provided provider evidence, schema, project/environment, submission ID/time, source form slug/revision, exact UTF-8 terms digest, five required selected consents with approved prompt hashes, declared signer name digest, and signature image magic bytes + digest.
+- Passing all these synthetic checks returns `status: PLAN_ONLY`, `reason: DEV_ARCHIVE_PREFLIGHT_PLAN_ONLY`, `archiveWriteAuthorized:false`, `contractSignedVerified:false`, `paymentEligible:false`, `passIssuable:false`, `readOnly:true`, and `writes:0`. No original bytes are returned to callers, and no GCS archive is called.
+- **Security boundary:** mere presence of boolean fields in an object does not authenticate Tally. The real `submissionReader` must verify submission provenance via a trusted provider-authentication mechanism and capture immutable source evidence. `SOURCE_SLUG` is an allowlist guard, not a signature. The synthetic mock merely tests downstream rejection logic.
+- The 2026-12-01 example `o9JOLlM` **must not** be fed into this preflight as if it had an independently approved displayed version. Its original displayed text/version at submission is not proven, and the current public form shows v1.0 with a later effective date.
+- No user signatures or PII were written, no buckets created/locked, and the running DEV payment-review server is unchanged.
+
+Windows regression commands (separate existing worktree):
+
+```powershell
+cd "$HOME\mungtheland-contract-check"
+git status --short
+git fetch origin feature/dev-contract-archive-design
+git switch --detach origin/feature/dev-contract-archive-design
+cd .\guardian-auth-server
+node --test .\dev-contract-archive-preflight.test.js
+npm.cmd test
+```
+
+Before any live integration, add authenticated ingestion, explicit approval of canonical historical terms and consent prompts, immutable source-of-truth package capture, governed bucket retention/access, server identity enforcement, and audit trails. Do not connect the low-level GCS `createOnce` directly to client or unverified form input.
