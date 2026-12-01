@@ -149,3 +149,43 @@ if ($LASTEXITCODE -ne 0) { throw '검토 화면/연결 진단 테스트 실패' 
 이 명령은 합성 검토 15건 + 연결 감사 18건 = **총 33개 단위 테스트**를 실행하며, 실제 Tally/Sheets/토큰 보관소를 수정하지 않는다. 화면은 기존 DEV 웹 서버를 최신 브랜치 코드로 재시작한 뒤에만 변경된다.
 
 후속 실운영 진입 조건: 2026-12-07 이후 새 입소 신청에 대해 서버 토큰 발급/보관 확인 → 새 결제서에서 토큰 1:1 연결 확인 → 실제 계약 원문·서명·출처 및 독립 입금 증빙 확보 → 권한·원자성 검증. 과거 4건의 미검증 계약과 결제는 자동 승격 금지.
+
+## 2026-12-01 신규 DEV 입소 → 서버 토큰 → 결제서 → 공동사업자 검토 통합 경로
+
+직전 사용자 Windows 결과: 검토 화면+연결 감사 **33개 중 33 PASS, 0 FAIL**. 실제 DEV 결제 4건 가운데 서버 발급 토큰 참조 검증 1, 토큰 파일 없음 2, 토큰 미기입 1. 예전 4건의 토큰은 자동 재생성하거나 고객 이름으로 역매핑하지 않는다.
+
+신규 `guardian-auth-server/dev-intake-payment-critical-path-synthetic.test.js`는 기존 다음 모듈의 실제 함수를 동일한 합성 시나리오에서 호출한다:
+
+- `tally-payment-intake-unique-store.js`: 로컬 한 번만 쓰는 개발용 토큰 보관소 (합성 폴더에만 기록)
+- `dev-payment-link-audit.js`: 같은 서버 토큰과 DEV Google Sheets 합성 행을 해시 파일로 대조
+- `dev-payment-review-list.js`: 2개 고정 DEV 시트 read-only 모의 API 결과로 공동사업자 검토 결과 생성 (토큰 및 전화번호 응답에 미포함)
+- `dev-payment-confirmation-dry-run.js`: 형식상 입소 ID 연결 성공 시에도 실제 결제증빙 이벤트가 없으면 `DEV_SETTLEMENT_EVIDENCE_ABSENT`로 차단
+
+신규 8개 테스트 시나리오:
+
+1. 정상 합성 토큰 발급 → 결제서 연결 → 공동사업자 검토에서 `INTAKE_REFERENCE_FOUND` → 독립 결제증빙 없음으로 승인·발급 차단.
+2. 서버 토큰 저장소 객체 재생성(재시작 모사) 후에도 원래 연결을 읽고 같은 입소 ID로 재발급 불가.
+3. 결제서 연결 토큰 미기입 시 검토 필요 및 정산 증거 조회 전 차단.
+4. 토큰 발급 파일이 없으면 `TOKEN_FILE_MISSING`, 자동 토큰 재생성 없음.
+5. 같은 토큰으로 서로 다른 결제 제출 2건이 들어오면 양쪽 모두 중복 사용 차단.
+6. 연결 참조가 일치하더라도 보호자명/반려견 이름이 불일치하면 검토 필요.
+7. 입소 제출 ID 중복은 자동 연결 차단.
+8. 토큰 발급기가 `PROD` 환경으로 요청되면 파일 작성 없이 거부.
+
+GitHub 새 파일 구문 검사 PASS. 기존 코드의 실제 로직을 스텁 파일 저장소로 실행한 **V8 합성 시나리오 8 PASS / 0 FAIL**. 정확한 Windows PC Node/NTFS 실행은 사용자 확인 전. 기존 33개와 새 8개를 합치면 이번 후속 테스트 범위 **총 41개**.
+
+### Windows PC 최종 확인 (API 키 불필요)
+
+```powershell
+cd "$HOME\mungtheland-contract-check"
+if (git status --porcelain) { throw 'Git 변경 파일이 있어 중단합니다.' }
+git fetch origin feature/dev-contract-archive-design
+git switch --detach origin/feature/dev-contract-archive-design
+cd .\guardian-auth-server
+node --test .\dev-intake-payment-critical-path-synthetic.test.js .\tally-payment-intake-unique-store.test.js .\dev-payment-review-list.test.js .\dev-payment-link-audit.test.js
+if ($LASTEXITCODE -ne 0) { throw 'DEV 토큰→결제→검토 경로 합성 테스트 실패' }
+```
+
+이 명령은 실제 연결된 서버/API에 접근하지 않으며 OS 임시 디렉터리에 **합성 파일만** 생성한 뒤 제거한다. 위 목록은 8+4+15+18 = **45개 테스트**가 예상된다. 과거 33개와 신규 8개의 합계만은 41개이지만, 이 명령에는 기존 발급기 테스트 4개도 추가되어 총 45개다.
+
+계약서 원본·게시 버전·웹훅 HMAC·실제 서명자·결제 증빙·ERP 승인·원자적 이용권 발급은 여전히 실운영 NO-GO. 신규 비용 0원, 운영용 Tally `PRzER1`과 운영 ERP 무수정.
