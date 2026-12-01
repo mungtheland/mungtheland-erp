@@ -158,3 +158,64 @@ test('trusted data source outage fails closed',async()=>{
  const result=await f.inspect();assert.equal(result.reason,'TRUSTED_READ_UNAVAILABLE');
  assert.equal(result.writes,0);
 });
+
+test('DEV evidence event check blocks missing events after authenticated link, before ERP adapters',async()=>{
+ const f=fixture({
+  loadTrustedApplication:null,
+  inspectEvidenceEvents:async id=>{
+   f.calls.push('event');
+   assert.equal(id,'2j2Z97L');
+   return {status:'BLOCKED',reason:'DEV_SETTLEMENT_EVIDENCE_ABSENT',
+    verifiedSettlement:false,readOnly:true,writes:0,paymentEligible:false,passIssuable:false};
+  }
+ });
+ const result=await f.inspect();
+ assert.equal(result.status,'BLOCKED');
+ assert.equal(result.reason,'DEV_SETTLEMENT_EVIDENCE_ABSENT');
+ assert.equal(result.writes,0);
+ assert.deepEqual(f.calls,['auth','link','event']);
+});
+test('a present DEV evidence event is not proof of settled payment',async()=>{
+ const f=fixture({
+  loadVerifiedSettlement:null,
+  inspectEvidenceEvents:async()=>({status:'BLOCKED',
+   reason:'DEV_SETTLEMENT_EVENT_INDEPENDENT_PROOF_REQUIRED',
+   verifiedSettlement:false,readOnly:true,writes:0,
+   paymentEligible:false,passIssuable:false})
+ });
+ const result=await f.inspect();
+ assert.equal(result.reason,'DEV_SETTLEMENT_EVENT_INDEPENDENT_PROOF_REQUIRED');
+ assert.equal(result.paymentEligible,false);
+ assert.equal(result.passIssuable,false);
+});
+test('forged event reader readiness can never unlock a confirmation',async()=>{
+ for(const over of [
+  {status:'VERIFIED'},
+  {verifiedSettlement:true},
+  {writes:1},
+  {paymentEligible:true},
+  {passIssuable:true},
+  {readOnly:false}
+ ]){
+  const f=fixture({
+   inspectEvidenceEvents:async()=>({
+    status:'BLOCKED',reason:'DEV_SETTLEMENT_EVENT_INDEPENDENT_PROOF_REQUIRED',
+    verifiedSettlement:false,readOnly:true,writes:0,
+    paymentEligible:false,passIssuable:false,...over
+   })
+  });
+  const result=await f.inspect();
+  assert.equal(result.reason,'DEV_SETTLEMENT_EVENT_READ_INVALID');
+  assert.equal(result.writes,0);
+ }
+});
+test('missing or invalid link never reads evidence events',async()=>{
+ let readEvents=0;
+ const f=fixture({
+  readLinkedPayments:async()=>({...linked,rows:[]}),
+  inspectEvidenceEvents:async()=>{readEvents++;return null;}
+ });
+ const result=await f.inspect();
+ assert.equal(result.reason,'PAYMENT_SUBMISSION_NOT_UNIQUE');
+ assert.equal(readEvents,0);
+});
