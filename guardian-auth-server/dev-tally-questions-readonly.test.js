@@ -131,3 +131,57 @@ test('network exception cannot leak API key and never authorizes a write',async(
  const r=await read({apiKey:TOKEN,get:async()=>{throw Error(TOKEN)}});
  safe(r);assert.equal(r.reason,'DEV_QUESTIONS_GET_UNAVAILABLE');
 });
+
+
+test('HTTP authentication and access errors are distinguished without exposing details',async()=>{
+ const table=[[400,'BAD_REQUEST'],[401,'AUTH_INVALID'],
+  [403,'ACCESS_FORBIDDEN'],[404,'FORM_NOT_FOUND'],
+  [429,'RATE_LIMITED'],[500,'SERVER_ERROR'],
+  [503,'SERVER_ERROR'],[418,'OTHER_FAILURE']];
+ for(const [statusCode,reason] of table){
+  const r=await read({apiKey:TOKEN,get:async()=>({
+   statusCode,
+   body:'PRIVATE_BODY_DO_NOT_EXPOSE '+TOKEN,
+   headers:{authorization:'Bearer '+TOKEN}
+  })});
+  safe(r);
+  assert.equal(r.reason,'DEV_QUESTIONS_HTTP_'+reason);
+  assert.equal(r.httpStatus,statusCode);
+  assert.equal(r.questionCatalogObserved,false);
+  assert.equal(JSON.stringify(r).includes('PRIVATE_BODY_DO_NOT_EXPOSE'),false);
+ }
+});
+
+test('malformed status and absent responses never masquerade as HTTP 200',async()=>{
+ for(const response of [null,{}, {statusCode:'401'},
+   {statusCode:0}, {statusCode:600}, {statusCode:NaN}]){
+  const r=await read({apiKey:TOKEN,get:async()=>response});
+  safe(r);
+  assert.equal(r.reason,'DEV_QUESTIONS_GET_INVALID_HTTP_STATUS');
+  assert.equal(Object.hasOwn(r,'httpStatus'),false);
+ }
+});
+
+test('HTTP 200 without body is reported separately from invalid JSON',async()=>{
+ for(const body of [null,'',undefined,'x'.repeat(2*1024*1024+1)]){
+  const r=await read({apiKey:TOKEN,get:async()=>({statusCode:200,body})});
+  safe(r);
+  assert.equal(r.reason,'DEV_QUESTIONS_GET_EMPTY_OR_OVERSIZED_RESPONSE');
+ }
+ const malformed=await read({apiKey:TOKEN,get:async()=>({
+  statusCode:200,body:'not-json'
+ })});
+ safe(malformed);
+ assert.equal(malformed.reason,'DEV_QUESTIONS_RESPONSE_INVALID');
+});
+
+test('success response still has no HTTP status leak or unsafe approval change',async()=>{
+ const r=await read({apiKey:TOKEN,get:async()=>({
+  statusCode:200,body:JSON.stringify(catalog())
+ })});
+ safe(r);
+ assert.equal(r.reason,'DEV_CURRENT_QUESTIONS_OBSERVED_ONLY');
+ assert.equal(Object.hasOwn(r,'httpStatus'),false);
+ assert.equal(r.questionIdsLinkedToCurrentForm,true);
+ assert.equal(r.webhookFieldsMapped,false);
+});
