@@ -451,3 +451,58 @@ try {
 기록한 SHA-256은 진단용으로서 나중에 같은 **현재** 블록 내용인지 비교할 수 있지만, 과거 서명 당시 게시·노출 사실을 보증하지 않는다. 별도의 Tally 서명 웹훅 HMAC·수신시각·일련번호 보존 및 원문 증거 프로세스가 아직 없으므로 실계약 자동 승인과 배포 금지.
 
 근거: https://tally.so/help/form-version-history ; https://developers.tally.so/api-reference/endpoint/forms/get .
+
+
+## 2026-12-01 Tally DEV 11월 29일 버전 기록·계약서 화면 직접 확인
+
+사용자가 Tally Version history의 화면과 계약서 원문 화면 4장을 제공함.
+
+- **버전 기록 화면**: Current version `Nov 29, 02:02 PM`와 `1 autosave version — Nov 29, 02:02 PM`.
+- **개발용 양식**: `[개발 테스트 전용] 멍더랜드 입소 신청 및 이용계약서`.
+- **계약서 본문 제목**: `멍더랜드 이용계약 및 필수 동의` 및 `멍더랜드 이용계약서 | 버전 1.0 | 시행일 2026.12.07`.
+- 사용자 제공 캡처에서 제1조(서비스 및 안전관리), 제2조(입소 조건 및 보호자 고지 의무), 제3조(물림사고 및 손해배상), 제4조(건강관리 및 응급상황), 제5조(이용 제한 및 계약 종료), 제6조(이용요금 및 환불), 제7조(위탁 종료 후 미인수), 제8조(기타)가 표시됨. 제8조 ③ 계약 종료일로부터 2년간 계약서 보관 조항도 보임.
+- **현재 화면의 버전은 1.0이지 1.1이 아님.** 시행일 2026-12-07 이전인 2026-11-29의 TEST 12건을 사후 정식 계약으로 승인할 수 없음.
+
+### 화면 원본 보존
+
+사용자가 업로드한 WebP 4장을 다운로드 가능한 ZIP로 묶고 원본 각각의 SHA-256 해시를 포함한 manifest.json을 제공함. 원본 스크린샷은 GitHub에 업로드하지 않았음. 해시는 채팅 업로드 바이트의 재확인 목적이며 **Tally가 인증한 시각이나 실제 게시·표시의 독립적인 증거가 아님**.
+
+- version history 화면 SHA-256 `41e7295e49353aae5f10571caa154d2738cbcf3c8de6e15267ffc0f23b1b7efc`
+- 이용계약서 제1~5조 SHA-256 `2d67ef4b40aac66a0e3fb96f9e076d52eb4ff2a5316026d0105dbbafa13954f5`
+- 이용계약서 제6~8조 SHA-256 `5def32e35d4f8c9ad6d6c4eeb4b852eaa9f57a16f1ca614bb6b0edd6bbba7746`
+- 개발 테스트 양식 제목 SHA-256 `2d165820b17ff8272ed1e784673e1da77775db830598318cef9b4707a820853b`
+- 로컬 ZIP SHA-256 `1cb372e106c25220010b35ffe24ff64a417b33df3f4335fea54b715844e1d37a`
+
+Tally 공식 도움말 https://tally.so/help/form-version-history : 자동 저장 버전은 양식의 텍스트·질문/설정 등을 포함하고, 제출은 포함하지 않으며, 이미 게시된 양식은 복원만으로 라이브 버전이 갱신되지 않고 Publish가 별도로 필요함. 따라서 **자동 저장 버전의 2026-11-29 14:02가 바로 제출자에게 실제 게시된 버전이라는 주장 금지**.
+
+### 추가 DEV 제출시각 비교 구현
+
+신규 `dev-tally-version-submission-time-readonly.js`, `.test.js`, `-check.js`: 인증된 현재 Tally DEV REST 2026-11-29 완료 제출 12건의 submittedAt을 11월29일 `14:02` 한국 시간이라고 **가정**한 버전 기록 시각과 대조하여 `beforeVersionMinute`, `withinVersionMinute`, `afterVersionMinute` 건수만 집계. 원본 제출 ID·실제 시간·이름·서명 URL은 미출력.
+
+- 화면 UI의 타임존, Tally의 실제 라이브 게시 시각, 제출당시 보였던 계약서/동의 원문 등은 전혀 확정하지 않으며 모든 결과 `NEEDS_REVIEW`, `contractSignedVerified:false`, `paymentEligible:false`, `passIssuable:false`, `deploymentAllowed:false` 유지.
+- 신규 합성 테스트 10개 별도 V8 점검 10 PASS. Windows PC 전체 Node 테스트는 미확인. 이전 예측 1082개 + 10개 = **예상 1092개**.
+
+### PC 실행
+
+```powershell
+cd "$HOME\mungtheland-contract-check"
+$changes = git status --porcelain
+if ($changes) { throw "Git 변경 파일이 있어 중단합니다." }
+git fetch origin feature/dev-contract-archive-design
+git switch --detach origin/feature/dev-contract-archive-design
+cd .\guardian-auth-server
+npm.cmd test
+if ($LASTEXITCODE -ne 0) { throw "테스트 실패로 중단합니다." }
+$secure = Read-Host 'Tally API Key' -AsSecureString
+$ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
+try {
+  $env:MD_DEV_TALLY_API_KEY = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr)
+  node .\dev-tally-version-submission-time-readonly-check.js
+  node .\dev-tally-current-terms-block-digest-check.js
+} finally {
+  [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr)
+  Remove-Item Env:MD_DEV_TALLY_API_KEY -ErrorAction SilentlyContinue
+}
+```
+
+본 단계는 비용 0원, 실제 Tally·Sheets 수정 0건, 운영용 `PRzER1` 무접촉, 실계약 승인·결제·발급 차단 유지.
