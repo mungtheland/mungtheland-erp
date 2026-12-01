@@ -672,3 +672,43 @@ try {
 ```
 
 계약서 원문·고객 개인정보·서명 링크·API 키 출력/저장 금지, 신규비용 0원, 운영용 `PRzER1` 무수정, `NEEDS_REVIEW` 및 계약·결제·이용권 자동 승인 차단 유지.
+
+## 2026-12-01 safeHTMLSchema TEXT 6개 실패의 타입별 원인 식별
+
+사용자 PC의 인증된 최신 출력:
+
+- `currentFormBlockCount:150`, 해시 `18e124a7d0a5ad225da9d862320b3cc9b7ce13ee7daa021d08b11c61e69e19b3` 변경 없음.
+- `textBlockCount:16`, `safeHtmlSchemaTextBlockCount:10`, `safeHtmlSchemaTextBlockInvalidCount:6`. `safeHtmlSchemaBlockCount:60`은 TEXT만이 아니라 다른 표시 블록을 포함한 전체 성공 수임.
+- `safeHtmlSchemaNestedContainerCount:58`, `safeHtmlSchemaMaxDepth:1`은 **성공한 블록에서만** 집계된 구조 값. 실패한 6개의 실제 원인을 아직 판정할 수 없음.
+- 버전 1.0, 시행일 2026-12-07 문구는 현재 블록에서 발견. `possibleClauseNumbers:[]`인 것은 6개의 거부된 블록에 조항이 있을 가능성 또는 텍스트 세그먼트 규칙과 다른 형식의 가능성을 포함함. 계약서 조항이 없다는 증거 아님.
+
+코드 보완:
+
+- `dev-tally-current-terms-block-digest.js`의 파서를 변경하여 형식 불일치 시 TEXT 원문 없이 **고정된 분류 오류** 반환. 예: ROOT_NOT_ARRAY, CONTAINER_HAS_NON_ARRAY_ITEM, RUN_HAS_NON_ARRAY_METADATA, RUN_TOO_MANY_MEMBERS, DEPTH_LIMIT, NODE_COUNT_LIMIT. 출력 속성 `safeHtmlSchemaInvalidReasons` (전체 표시용 블록), `safeHtmlSchemaTextInvalidReasons` (TEXT 전용)으로 집계.
+- 원문 데이터·토큰·URL·블록 ID·해시를 새로 출력하지 않고, 기존 계약 검증 게이트 모두 false 유지.
+- 신규 테스트 2개 추가하여 새 실패 분류의 집계 정확도와 비밀 값 미노출 검증; `dev-tally-current-terms-block-digest.test.js` 전체 **29개 합성 테스트 별도 점검 29 PASS, 0 FAIL**. 사용자 Windows 전체 npm 테스트는 아직 확인 전.
+- 직전 예상 전체 1128개 + 2개 = **예상 1130개**(PC 실행 확인 전에는 확정 불가).
+
+로컬 사용자 확인 (다른 중복 테스트 반복 불필요):
+
+```powershell
+cd "$HOME\mungtheland-contract-check"
+$changes = git status --porcelain
+if ($changes) { throw 'Git 변경 파일이 있어 중단합니다.' }
+git fetch origin feature/dev-contract-archive-design
+git switch --detach origin/feature/dev-contract-archive-design
+cd .\guardian-auth-server
+node --test .\dev-tally-current-terms-block-digest.test.js
+if ($LASTEXITCODE -ne 0) { throw '테스트 실패' }
+$secure = Read-Host 'Tally API Key' -AsSecureString
+$p = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
+try {
+  $env:MD_DEV_TALLY_API_KEY = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($p)
+  node .\dev-tally-current-terms-block-digest-check.js
+} finally {
+  [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($p)
+  Remove-Item Env:MD_DEV_TALLY_API_KEY -ErrorAction SilentlyContinue
+}
+```
+
+새 출력의 `safeHtmlSchemaTextInvalidReasons`만으로 TEXT 6개를 거부한 **배열 구조의 종류**를 구분한 뒤 다음 파서 수정을 결정. 통과 이전에 계약 원문/서명 승인 하지 않음. 비용 0원, 운영용 Tally `PRzER1` 무수정.
