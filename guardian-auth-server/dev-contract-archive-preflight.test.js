@@ -14,7 +14,7 @@ const hashes=()=>questions.map(x=>({key:x.key,promptSha256:sha(Buffer.from(x.exa
 function baseline(){
  const pkg={
   schema:'DEV_SIGNED_CONTRACT_PACKAGE_V1',projectId:PROJECT,environment:'DEV',
-  intakeSubmissionId:ID,sourceFormSlug:SOURCE_SLUG,
+  intakeSubmissionId:ID,sourceFormSlug:SOURCE_SLUG,formRevisionId:'DEV-REV-001',
   submittedAt:'2026-12-08T09:00:00Z',displayedVersion:'1.0',
   exactDisplayedTerms:TERMS,consents:questions.map(x=>({...x})),
   signatureMime:'image/png',signatureBase64:PNG.toString('base64'),
@@ -30,10 +30,12 @@ function baseline(){
  };
  const evidence={
   projectId:PROJECT,environment:'DEV',intakeSubmissionId:ID,
-  sourceFormSlug:SOURCE_SLUG,captureSource:'VERIFIED_PROVIDER_INGESTION',
+  sourceFormSlug:SOURCE_SLUG,formRevisionId:pkg.formRevisionId,
+  captureSource:'VERIFIED_PROVIDER_INGESTION',
   sourceRecordAuthenticated:true,sourceRecordImmutable:true,
   submittedAt:pkg.submittedAt,displayedVersion:pkg.displayedVersion,
   displayedTermsSha256:pin.termsSha256,signatureSha256:sha(PNG),
+  signerDeclarationSha256:sha(Buffer.from(pkg.signerDeclaredName)),
   consentPromptHashes:hashes()
  };
  return {pkg,pin,evidence};
@@ -113,6 +115,7 @@ test('absent, tampered and untrusted provider records cannot reach package reade
   {captureSource:'TALLY_PUBLIC_PAGE'}, {sourceRecordAuthenticated:false},
   {sourceRecordImmutable:false},{intakeSubmissionId:'ANOTHER-INTAKE'},
   {submittedAt:'2026-02-30T09:00:00Z'},{displayedVersion:'v1.0'},
+  {formRevisionId:'bad/id'}, {signerDeclarationSha256:'bad'},
   {signatureSha256:'bad'}
  ];
  for(const c of changes){
@@ -155,12 +158,24 @@ test('altered source package bytes fail SHA-256 before parsing',async()=>{
 });
 test('signed package source, contract text, and version must match provider snapshot',async()=>{
  const examples=[{intakeSubmissionId:'OTHER'}, {environment:'PROD'},
-  {sourceFormSlug:'PRzER1'},{displayedVersion:'1.1'},
+  {sourceFormSlug:'PRzER1'},{formRevisionId:'DEV-REV-OTHER'},
+  {displayedVersion:'1.1'},
   {exactDisplayedTerms:'ALTERED SYNTHETIC TERMS'},
   {submittedAt:'2026-12-09T09:00:00Z'}];
  for(const packageChange of examples){
   const f=fixture({packageChange}),r=await f.service.inspect(ID);safe(r);
   assert.equal(r.reason,'DEV_ARCHIVE_PACKAGE_TERMS_MISMATCH');
+ }
+});
+test('missing, altered or incorrect signer declaration never establishes acceptance',async()=>{
+ const candidates=[
+  {signerDeclaredName:''},
+  {signerDeclaredName:'FALSIFIED NAME'},
+  {signerDeclaredName:null}
+ ];
+ for(const packageChange of candidates){
+  const f=fixture({packageChange}),r=await f.service.inspect(ID);safe(r);
+  assert.equal(r.reason,'DEV_ARCHIVE_SIGNER_DECLARATION_MISMATCH');
  }
 });
 test('reject missing, reordered, unselected and rewritten consent selection records',async()=>{
