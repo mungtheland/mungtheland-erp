@@ -17,6 +17,7 @@ const {createDevIntakeLinkNodeRoute}=require('./tally-payment-intake-link-node-r
 const {createDevPaymentReviewService,createDevPaymentReviewHttpHandler}=require('./dev-payment-review-list');
 const {createDevPaymentConfirmationDryRun}=require('./dev-payment-confirmation-dry-run');
 const {createDevPaymentConfirmationPreviewHttpHandler}=require('./dev-payment-confirmation-preview-http');
+const {createDevPaymentEvidenceEventReadiness}=require('./dev-payment-evidence-event-readiness');
 const {createStaffArrivalService}=require('./staff-arrival');
 const {createStaffArrivalHttpHandler}=require('./staff-arrival-http');
 const {createStaffAttendanceService}=require('./staff-attendance');
@@ -169,10 +170,12 @@ async function main(){
   // DEV-only confirmation PREVIEW: no authoritative ERP, signed-contract or
   // independent settlement adapters are connected yet. This deliberately
   // fails closed after authenticating and confirming the intake link.
+  const evidenceReadiness=createDevPaymentEvidenceEventReadiness({sheets});
   const confirmationPreview=createDevPaymentConfirmationDryRun({
    authenticate:authenticatePartnerPayment,
    partnerSubjectIds:readPartnerSubjectIds(process.env),
-   readLinkedPayments:()=>reviewService.list()
+   readLinkedPayments:()=>reviewService.list(),
+   inspectEvidenceEvents:id=>evidenceReadiness.inspect(id)
   });
   handleDevPaymentConfirmationPreview=createDevPaymentConfirmationPreviewHttpHandler({
    inspect:args=>confirmationPreview.inspect(args),
