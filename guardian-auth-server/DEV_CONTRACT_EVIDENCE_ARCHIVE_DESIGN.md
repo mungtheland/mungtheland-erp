@@ -1,0 +1,62 @@
+# DEV contract-original evidence preservation design (not deployed)
+
+Status: DESIGN ONLY — no live writes, archive adapter, contract approval, settlement, or pass issuance.
+
+## Scope and known evidence (2026-12-01)
+- DEV intake `o9JOLlM` ↔ DEV payment `2j2Z97L` link: verified in local read-only review.
+- DEV signature-reference image: fetched from an allowlisted `storage.tally.so` origin, **2,978 bytes**; measured SHA-256 `3f4e6c2259532ec97f21a390e51d55687637de905cb5f58c163e4673be48a54e`. This digest was **not pinned to an immutable record**.
+- Five mandatory consent selections found; this does not establish meaning, identity, authenticity, or contract signature validity.
+- No trusted signed-contract package, authenticated approval event, independently verified payment evidence, or atomic issuance ledger is connected. `paymentEligible:false`, `passIssuable:false`, `contractSignedVerified:false`, `writes:0` remain mandatory.
+- The DEV fixture/code refers to terms v1.1 effective 2026-12-07, while example submission dates are 2026-12-01. **No approved canonical text or evidence that the exact text was displayed at submission time has been independently verified**. Do not rewrite evidence to assert this version was accepted.
+
+## Trust boundaries
+1. **Pin approved terms before ingest.** An authorized operator reviews and approves the exact UTF-8 contract text, version, effective-date rule, full terms SHA-256, and applicable time window. The registry is server-controlled and append-only; never auto-populate from submitted Tally/Sheets answers.
+2. **Capture acquisition provenance.** Record source form ID, immutable submission ID, acquisition time and verified source identity; record the original Tally submission timestamp separately from server ingest time. Authenticate inbound events using a verified provider transport or authorized server-side read. A Sheets row or URL alone does not prove a signature event.
+3. **Preserve a complete evidence package**, not just a signature image: exact displayed contract text (or separately immutable terms object with digest), signed image bytes and media type, consent selections with their exact displayed wording, signer declaration, form revision identifier, acquisition/ingest timestamps, and verifiable submission provenance. Preserve original bytes, not a screenshot/redraw.
+4. **Immutable storage.** Use a separate restricted DEV object store owned by the backend, versioned with conditional create/unique object keys; deny public access. Retention, legal hold, delete lifecycle and permitted staff access require explicit governance and privacy review. Do **not** store personal evidence in GitHub, test output, or a publicly linked Drive/Tally URL. Store SHA-256 manifests separately from immutable original objects, including storage generation and capture context. Prevent later overwrites and audit read/write actions.
+5. **Independent retrieval verification.** A trusted reader checks exact archive provenance, original object generation, SHA-256, and the pinned approved terms SHA-256, then returns minimal booleans/reason codes. Never return original names, signatures, raw URLs, tokens, card/account details through the review API.
+6. **Temporal consistency.** Verify the version actually displayed when the user submitted. An effective date after submission or a contract version first introduced later requires **explicit manual review**, not automatic invalidation or retrospective substitution.
+7. **No automatic approval.** Byte consistency and terms pinning alone do not establish signer identity or meaningful acceptance. ERP approval, signed-contract authenticity, independent settlement and atomic duplicate prevention are separate, mandatory server-side proof gates.
+
+## Proposed manifest (schema sketch, not an assertion of current data)
+```json
+{
+  "projectId": "mungtheland-guardian-test",
+  "environment": "DEV",
+  "intakeSubmissionId": "<verified-ID>",
+  "archiveId": "<server-issued-ID>",
+  "contractId": "<server-issued-ID>",
+  "sourceFormId": "<verified-source>",
+  "sourceSubmissionAt": "<source-timestamp>",
+  "capturedAt": "<server-UTC-timestamp>",
+  "captureSource": "VERIFIED_INGESTION",
+  "objectType": "SIGNED_CONTRACT_PACKAGE",
+  "preservationState": "PRESERVED_IMMUTABLE",
+  "version": "<independently-pinned-version>",
+  "effectiveDate": "<verified-policy-date>",
+  "termsSha256": "<approved-terms-hash>",
+  "originalSha256": "<archived-package-hash>",
+  "objectGeneration": "<immutable-storage-generation>"
+}
+```
+
+## Acceptance tests before enabling any ingestion
+- Reject unknown/unapproved terms version, missing exact text, changed consent wording, mismatched submission-version timeline, unauthenticated ingestion, unsupported MIME types, excessive payloads, duplicate submission IDs, and any mismatched digest.
+- Enforce immutable create and independent read-back; simulate concurrent duplicate ingestion and ambiguous write outcome, then reconcile by reading trusted storage.
+- Revoke access from other users; ensure no PII, tokens, signature URL, or raw image data escapes logs or API responses.
+- Verify an existing DEV example stays `NEEDS_REVIEW` pending provenance, original preservation, identity and acceptance checks; all payments/issuances remain blocked.
+
+## Existing implementation that must remain fail-closed
+- `dev-tally-signature-byte-readiness.js`: read-only measurement, not evidence capture.
+- `dev-contract-original-integrity.js`: synthetic checks of trusted reader interface, not a live archive.
+- `dev-intake-contract-source-readiness.js`: Tally DEV response selections/URL diagnostics, not signed contract proof.
+- `dev-payment-confirmation-dry-run.js`: read-only approval preflight, not settlement or pass issuance.
+
+## Implementation sequence
+A. Obtain and review the exact contract text the DEV form displayed on the example submission date. Do not silently treat a later v1.1 code fixture as the submitted contract.
+B. Build a separate approved-terms registry and its version/time-bound tests using **synthetic data only**.
+C. Provision an explicitly approved, restricted DEV object store with an immutable-ingestion contract and audit trail; do not write live user signatures until the privacy, retention and provenance policy is approved.
+D. Add trusted readers and hash/source checks; run unit tests, read-only HTTP security tests and controlled synthetic integration tests.
+E. Only then consider linking verified ERP approval and independently verified settlement events to payment confirmation, with an atomic issuance ledger.
+
+**Never perform real payment confirmation, issue passes, modify operating Tally forms, or change production Sheets as part of this design.**
