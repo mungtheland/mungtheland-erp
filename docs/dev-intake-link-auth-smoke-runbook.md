@@ -66,3 +66,19 @@ node .\dev-intake-link-smoke.js
 - 2026-11-29 기존 테스트 계약을 2026-12-07 시행 계약으로 소급 승인하지 않는다.
 - 정산 독립 증빙, 출처 HMAC, 당시 표시된 계약서 원본 보존, 실제 서명, ERP 승인·실이용권 발급은 차단.
 - Firebase/Sheets/운영 Tally 자격증명을 채팅·로그·스크립트 인수·GitHub에 공유하지 않는다.
+
+
+## 사용자 PC 실제 실행 결과 — 2026-12-01
+
+- Windows Node 실행: `dev-intake-link-readonly-probe.test.js` + `dev-intake-link-smoke.test.js` **11 tests / 11 pass / 0 fail / 0 skipped** (228.9161ms).
+- 이미 실행 중인 loopback DEV 서버의 `dev-intake-link-smoke.js`에서 **HTTP 차단 검사 6/6 PASS**, 종료 문구 `DEV_INTAKE_LINK_READONLY_HTTP_SMOKE_PASS 6 checks; writes 0` 확인.
+- 실증된 것은 (1) Firebase ID 토큰이 없는 인증 확인 요청 401, (2) 인증 없는 토큰 조회 차단, (3) 잘못된 Firebase ID 토큰의 조회 차단, (4) 인증 없는 발급 요청 차단, (5) GET 발급 요청 거부, (6) 외부 Origin 조회 거부.
+- 이 요청들은 **정상 공동사업자 Firebase ID 토큰을 사용하지 않았음**. 따라서 정상 로그인 계정 인증 통과 및 `inspect` unknown-token 차단까지 포함한 브라우저 버튼 검사는 **아직 미확인**.
+- 결제 승인·이용권 발급·Tally 운영 양식 변경 또는 실제 토큰 발급 **0건**. 로컬 합성 이전 테스트 45/45 PASS와는 별개의 이번 인증 실패 경로 11+6 검증.
+
+### 다음 실제 인증 확인
+
+1. 개발 서버가 켜진 PC에서 `http://localhost:8787/partner-payment-login` 접속, 기존 Firebase 공동사업자 TEST 계정으로 로그인.
+2. `http://localhost:8787/dev/payment-review`에서 `인증·연결 API 점검` 버튼을 누른다.
+3. PASS 문구 `인증 확인 · 알 수 없는 토큰 조회 차단 · 저장/결제/발급 0건`을 확인한다. 그렇지 않으면 화면에 표시된 **고정 진단 reason 코드만** 공유한다. Firebase ID 토큰·UID·이메일·고객 ID는 채팅에 전송하지 않는다.
+4. 이 PASS도 실제 Tally 신규 제출/Hidden field 및 실제 계약 원본·정산 확인/이용권 발급의 성공을 뜻하지 않음.
