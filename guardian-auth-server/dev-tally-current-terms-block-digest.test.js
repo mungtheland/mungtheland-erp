@@ -375,3 +375,43 @@ test('standalone HEADING1 contract header is read as a static clause marker',()=
  assert.equal(r.safeHtmlSchemaBlockCount,2);
  assert.equal(r.safeHtmlSchemaTextBlockCount,1);
 });
+
+
+test('invalid TEXT schema reports fixed failure reason only, not original data',()=>{
+ const forms=[
+  {schema:[['제1조',{privateName:'PRIVATE-CONTRACT-CONTENT'}]],
+   code:'RUN_HAS_NON_ARRAY_METADATA'},
+  {schema:[[['제1조']],{privateName:'PRIVATE-CONTRACT-CONTENT'}],
+   code:'CONTAINER_HAS_NON_ARRAY_ITEM'},
+  {schema:{text:'PRIVATE-CONTRACT-CONTENT'},code:'ROOT_NOT_ARRAY'},
+  {schema:[['PRIVATE-CONTRACT-CONTENT',[],[],[]]],
+   code:'RUN_TOO_MANY_MEMBERS'}
+ ];
+ for(const {schema,code} of forms){
+  const x=fixture();
+  x.blocks=[{uuid:'safe-invalid-schema-block',type:'TEXT',
+   payload:{safeHTMLSchema:schema}}];
+  const result=inspect(x);safe(result);
+  assert.equal(result.safeHtmlSchemaTextBlockCount,0);
+  assert.equal(result.safeHtmlSchemaTextBlockInvalidCount,1);
+  assert.equal(result.safeHtmlSchemaTextInvalidReasons[code],1);
+  assert.deepEqual(result.possibleClauseNumbers,[]);
+  assert.equal(result.contractSignedVerified,false);
+  assert.equal(JSON.stringify(result).includes('PRIVATE-CONTRACT-CONTENT'),false);
+ }
+});
+
+test('TEXT-only failure reason count separate from non-TEXT types',()=>{
+ const x=fixture();
+ x.blocks=[
+  {uuid:'safe-invalid-text',type:'TEXT',
+   payload:{safeHTMLSchema:[['TEXT',{}]]}},
+  {uuid:'safe-invalid-title',type:'TITLE',
+   payload:{safeHTMLSchema:[['TITLE',{}]]}}
+ ];
+ const r=inspect(x);safe(r);
+ assert.equal(r.safeHtmlSchemaInvalidCount,2);
+ assert.equal(r.safeHtmlSchemaTextBlockInvalidCount,1);
+ assert.equal(r.safeHtmlSchemaInvalidReasons.RUN_HAS_NON_ARRAY_METADATA,2);
+ assert.equal(r.safeHtmlSchemaTextInvalidReasons.RUN_HAS_NON_ARRAY_METADATA,1);
+});
