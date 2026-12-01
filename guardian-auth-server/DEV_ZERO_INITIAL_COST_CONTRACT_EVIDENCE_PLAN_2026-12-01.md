@@ -64,3 +64,29 @@ node .\dev-contract-zero-spend-check.js
 ## 6. 이후 비용 정책 변경 규칙
 
 새로운 Cloud Run·Cloud Storage·Secret Manager·추가 DB 쓰기·서비스 계정 IAM 구성은 별도 명시적 예산 승인 전까지 계속 **미진행**. 가격이나 무료 사용량은 변동되므로 이미 저장된 0~2달러 시나리오를 지출 허용치로 사용하지 않음. 초기비용 0원은 오늘 새로 구매·배포할 인프라를 만들지 않는다는 범위에서 지키며, 향후 보관 의무와 실제 위탁 운영 시스템의 완성을 금전 비용 0원으로 보장하지는 않음.
+
+
+## 7. 추가 진행: v1.0 관찰 기록 vs 미확보 v1.1 조항 비교 (0원)
+
+- 개발용 Tally 공개 양식 관찰 기록(2026-12-01)에서는 **v1.0 계약서 제1~8조 전문**을 확인할 수 있지만, `admission-intake.js`에서 확인된 v1.1은 **버전 설정값과 시행일**일 뿐 **v1.1 계약서 전문이 아니다**.
+- `dev-contract-version-reconciliation-plan.js`는 v1.0 참고 문서의 제1~8조를 각 조항별 SHA-256으로 정리한다. 이 해시는 **관찰문서의 정규화된 텍스트 해시**이며, 실제 보호자에게 표시됐던 서명 약관의 해시가 아니다.
+- 원문이 없는 기본 실행은 `DEV_V11_EXACT_TEXT_NOT_AVAILABLE`로 실패 차단. 계약 승인·이용권 발급·과거 제출 소급 승인도 불가.
+- 향후 *실제 v1.1 전문 후보*를 별도의 로컬 UTF-8 파일에 확보한 경우, `dev-contract-version-reconciliation-check.js --candidate "C:\\경로\\문서.txt"`로 제1~8조의 **본문 변경 조 번호**를 비교할 수 있다. 해당 후보는 로컬에서만 읽고 GitHub나 클라우드에 올리지 않는다. 비교 결과 일치하더라도 `DEV_V11_PROPOSAL_ARTICLES_MATCH_BUT_UNAPPROVED`, 다르면 `DEV_V11_PROPOSAL_ARTICLE_DIFFERENCES_REVIEW_REQUIRED`이며 둘 다 승인 상태가 아니다.
+- v1.0 관찰문서와 내용이 같다고 v1.1이라는 버전으로 서명을 소급 변환해서는 안 된다. 문서 비교는 버전 승격이나 시행일 변경을 증명하지 않는다.
+- `dev-contract-version-reconciliation-plan.test.js`는 15개의 합성/문서 근거 테스트를 포함한다. 버전 드리프트, 8개 조항의 누락/중복, 줄바꿈 정규화, 실제 문구 차이, 무단 예산 변경, 사적 텍스트 노출 및 계약 승인 차단을 검증한다.
+- 실제 운영용 Tally `PRzER1`, 개발용 `OQGrdk`의 화면 내용, ERP 기본 버전 `1.1`, Firestore, GCS, Cloud Run은 **전혀 변경하지 않는다**.
+
+PC 로컬 점검:
+```powershell
+cd "$HOME\\mungtheland-contract-check"
+$changes = git status --porcelain
+if ($changes) { throw "Git 변경 파일이 있어 중단합니다." }
+git fetch origin feature/dev-contract-archive-design
+git switch --detach origin/feature/dev-contract-archive-design
+cd .\\guardian-auth-server
+node --test .\\dev-contract-version-reconciliation-plan.test.js
+npm.cmd test
+node .\\dev-contract-version-reconciliation-check.js
+```
+
+예상: 기존 **962 PASS** + 신규 **15** = 전체 **977개**. 마지막 CLI가 `DEV_V11_EXACT_TEXT_NOT_AVAILABLE`, `status:NEEDS_REVIEW`, `writes:0`, `deploymentAllowed:false`를 출력하는 것이 현재 데이터에서 정상이다. 실제 테스트 결과 확인 전까지 **977 PASS를 확정하지 않음**.
