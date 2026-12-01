@@ -9,11 +9,12 @@ const fail=reason=>Object.freeze({status:'BLOCKED',reason,writes:0,paymentEligib
 function createDevPaymentConfirmationDryRun(ports={}){
  const {authenticate,partnerSubjectIds,readLinkedPayments,loadTrustedApplication,
   loadSignedContract,loadVerifiedSettlement,loadPaymentHistory,now,decisionIdFactory}=ports;
- const configured=[authenticate,readLinkedPayments,loadTrustedApplication,
-  loadSignedContract,loadVerifiedSettlement,loadPaymentHistory,now,decisionIdFactory]
-  .every(x=>typeof x==='function')&&
+ const configured=[authenticate,readLinkedPayments].every(x=>typeof x==='function')&&
   Array.isArray(partnerSubjectIds)&&partnerSubjectIds.length===2&&
   new Set(partnerSubjectIds).size===2&&partnerSubjectIds.every(valid);
+ const evidenceConfigured=[loadTrustedApplication,loadSignedContract,
+  loadVerifiedSettlement,loadPaymentHistory,now,decisionIdFactory]
+  .every(x=>typeof x==='function');
  async function inspect(input={}){
   if(!configured)return fail('PREFLIGHT_NOT_CONFIGURED');
   if(!input||typeof input!=='object'||Array.isArray(input)||
@@ -36,6 +37,7 @@ function createDevPaymentConfirmationDryRun(ports={}){
    if(linked.status!=='INTAKE_REFERENCE_FOUND'||linked.reason!=='VERIFIED_DEV_LINK'||
     linked.writes!==0||linked.paymentEligible!==false||!valid(linked.intakeSubmissionId))
     return fail('DEV_INTAKE_LINK_NOT_VERIFIED');
+   if(!evidenceConfigured)return fail('TRUSTED_ERP_EVIDENCE_PORTS_REQUIRED');
    // All ERP IDs and settlement references come from server-owned authenticated
    // readers, NOT a browser request, Tally contents, or name/phone matching.
    const app=await loadTrustedApplication(input.paymentSubmissionId);
