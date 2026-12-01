@@ -17,7 +17,7 @@ const APPLICATION_DATA_FIELDS = Object.freeze([
   'guardianName', 'phone', 'emergencyPhone', 'dogName', 'breed', 'birthDate', 'sex',
   'neutered', 'weight', 'vaccines', 'health', 'notes'
 ]);
-const DEFAULT_CONTRACT_TARGET = Object.freeze({ version: '1.0', effectiveDate: '2026-12-07' });
+const DEFAULT_CONTRACT_TARGET = Object.freeze({ version: '1.1', effectiveDate: '2026-12-07' });
 
 class AdmissionError extends Error {
   constructor(code, statusCode = 400) {
