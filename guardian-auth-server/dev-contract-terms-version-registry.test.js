@@ -88,7 +88,11 @@ test('reject a pin approved after the submission and expired versions',async()=>
  const post=setup({pin:{...examplePin(),approvedAt:'2026-12-02T00:00:00Z'}});
  const x=await post.service.inspectSubmission(ID);safe(x);
  assert.equal(x.reason,'DEV_TERMS_PIN_POSTDATES_SUBMISSION');
- const expired=setup({pin:{...examplePin(),effectiveUntil:'2026-12-01'}});
+ // Valid [start,end) interval; test a submission on the exclusive end date.
+ const expired=setup({
+  pin:{...examplePin(),effectiveUntil:'2026-12-02'},
+  evidence:{...exampleEvidence(),submittedAt:'2026-12-02T08:00:00Z'}
+ });
  const y=await expired.service.inspectSubmission(ID);safe(y);
  assert.equal(y.reason,'DEV_TERMS_OUTSIDE_VALIDITY_WINDOW');
 });
