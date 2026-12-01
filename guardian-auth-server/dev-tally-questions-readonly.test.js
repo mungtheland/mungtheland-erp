@@ -51,7 +51,7 @@ test('duplicate recognized question categories are not silently arbitrated',()=>
  assert.equal(r.duplicateCategoryCount,1);
 });
 test('different or malicious form ID does not verify current Tally form',()=>{
- for(const id of ['PRzER1','OQGrdk','PRODUCTION']){
+ for(const id of ['PRzER1','F1Q94W','PRODUCTION']){
   const c=catalog();c.questions[0].formId=id;
   const r=parse(c);safe(r);
   assert.equal(r.reason,'DEV_QUESTIONS_CATALOG_REQUIRES_REVIEW');
@@ -105,7 +105,7 @@ test('an injected GET sends only fixed API path and no submission data',async()=
  assert.equal(requests[0].hostname,'api.tally.so');
  assert.equal(requests[0].method,'GET');
  assert.equal(requests[0].path,PATH);
- assert.equal(PATH,'/forms/F1Q94W/questions');
+ assert.equal(PATH,'/forms/OQGrdk/questions');
  assert.equal(requests[0].headers.Authorization,'Bearer '+TOKEN);
  assert.equal('body'in requests[0],false);
 });
