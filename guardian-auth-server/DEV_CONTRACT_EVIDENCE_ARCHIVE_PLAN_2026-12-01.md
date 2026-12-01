@@ -64,3 +64,35 @@ node --test .\dev-contract-evidence-linkage-plan.test.js
 - Tally File uploads: https://tally.so/help/file-uploads — 다운로드 URL의 토큰을 유출하지 말 것
 
 **유의**: 이 문서는 **시스템 설계·테스트 결과**로서 독립적인 전자계약의 법적 효력 판단이나 Tally가 발행한 증명서는 아니다.
+
+
+## 2026-12-01 추가 구현: 로컬 합성 계약·서명 보관 및 ERP 차단 통합시험
+
+**구현 범위는 '합성 데이터만 저장 가능한 실제 로컬 파일 I/O'이다. 실제 고객 계약의 보관 엔진이 아니며 보호자 이름·서명·Tally 파일 URL·계약 전문을 입력받지 않는다.**
+
+- `dev-contract-synthetic-local-archive.js`: `OQGrdk`, 합성 ID `SYNTHETIC_DEV_*`와 고정 공개 테스트 계약 문자열·가짜 1x1 PNG만 저장. 사용자 지정 기존 로컬 폴더에 계약 fixture, PNG fixture, SHA-256 영수증(JSON) 3개를 작성하고 재열람 시 고정 fixture와 영수증을 대조.
+- 경로 조작/타 양식/실제 고객 ID 거부, 기존 fixture ID 덮어쓰기 거부, 파일 변조 탐지, 심볼릭 링크 파일 차단.
+- 한계: 별도 변경 불가 스토리지·독립 백업·ACL/Windows NTFS 권한 검증·실제 웹훅 출처 증명 없음. 로컬 해시 확인은 **법적 증거 불변성이나 계약 유효성 증명이 아니며**, 운영 환경 동시실행 경쟁 처리도 완료되지 않음.
+- `dev-contract-synthetic-local-archive.test.js`: 실파일 생성/재확인, 원문·PNG·영수증 변조, 중복 저장, 잘못된 양식, 경로 조작, 외부 ID 거부 등 10개 회귀 케이스. 로컬 Node.js 동등 프로토타입 10 PASS, GitHub의 정확한 최종 버전에 대한 Windows 실행은 사용자 확인 전.
+- `dev-contract-to-erp-critical-path-synthetic.test.js`: 기존 `dev-contract-evidence-linkage-plan.js`와 합성 보관 파일을 함께 시험하는 3개 추가 케이스. 시행 전 계약, 변조된 서명, 합성 입력의 all-true 플래그에서도 계약 승인·결제·이용권 발급 차단 유지. **실제 결제서 VpJWxM 또는 실운영 PassIssue 함수에는 아직 연결되지 않음.**
+- Tally·Google Sheets·ERP 운영 데이터 쓰기 0, 신규 유료 인프라 0원.
+
+### Windows 개발 PC 안전 실행
+
+```powershell
+cd "$HOME\mungtheland-contract-check"
+if (git status --porcelain) { throw "Git 변경 파일이 있어 중단합니다." }
+git fetch origin feature/dev-contract-archive-design
+git switch --detach origin/feature/dev-contract-archive-design
+cd .\guardian-auth-server
+node --test .\dev-contract-synthetic-local-archive.test.js .\dev-contract-to-erp-critical-path-synthetic.test.js
+if ($LASTEXITCODE -ne 0) { throw "합성 보관·차단 통합테스트 실패" }
+```
+
+테스트는 OS 임시 폴더에 합성 파일만 저장하고 테스트 종료 시 삭제한다. API 키, 클립보드, 실제 제출 ID가 필요 없다.
+
+### 이후 남은 실제 연결 차단점
+
+1. 실제 ERP `PassIssue`·결제확인·출석차감 함수의 개발용 코드 및 호출 경로를 확인해 읽기 전용 사전 검증 삽입 지점 특정.
+2. 개발용 결제서 `VpJWxM`의 Hidden field 제출 ID 연결 상태를 실제 DEV 데이터로 검증. 운영용 결제서·입소 신청서 무수정.
+3. 2026-12-07 이후 신규 계약의 **제출 당시 표시된 버전 1.1 원문, HMAC 출처, 별도 접근·백업 관리** 확보 전 자동 승인/결제/발급 차단 유지.
