@@ -3,7 +3,8 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const {createHash}=require('node:crypto');
 const {FORM_ID,MAX_IMAGE_BYTES,secureTallyFileUrl,imageMime,
- extractTestSignatureLinks,checkDevSignatureImageBytes:check}=
+ extractTestSignatureLinks,inspectTestSignatureLinks,parseSignatureAnswer,
+ checkDevSignatureImageBytes:check}=
  require('./dev-tally-signature-image-readonly');
 const {PINS}=require('./dev-tally-current-question-pins');
 const KEY='SYNTHETIC_KEY_NOT_REAL_API_SECRET';
@@ -181,4 +182,95 @@ test('signature-link extraction output stays entirely internal',()=>{
  assert.equal(extracted.every(x=>secureTallyFileUrl(x)),true);
  assert.equal(imageMime(Buffer.from('not a file')),null);
  assert.equal(typeof createHash,'function');
+});
+
+
+test('Tally SIGNATURE-style file object array is normalized without leaking response',async()=>{
+ const p=page();
+ p.submissions.forEach((s,i)=>{
+  const file={id:'PRIVATE_ID_'+i,name:'PRIVATE_SIGNATURE_'+i+'.png',
+   url:url(i),mimeType:'image/png',size:7646};
+  s.responses[0].answer=[file];
+ });
+ const c=clients(p);
+ const r=await check({...c,apiKey:KEY});
+ safe(r);
+ assert.equal(r.reason,'DEV_SIGNATURE_IMAGE_BYTES_OBSERVED_ONLY');
+ assert.equal(r.inspectedImageCount,12);
+ assert.equal(c.images.length,12);
+});
+
+test('JSON-encoded Tally signature array with url and metadata is supported',async()=>{
+ const p=page();
+ p.submissions.forEach((s,i)=>{
+  s.responses[0].answer=JSON.stringify([{
+   id:'PRIVATE_FILE_ID_'+i,
+   url:url(i),
+   mimeType:'image/png',
+   name:'PRIVATE_FILE_NAME',
+   size:256
+  }]);
+ });
+ const diagnostic=inspectTestSignatureLinks(p);
+ assert.equal(diagnostic.links.length,12);
+ assert.equal(diagnostic.summary.answerShapes.JSON_ARRAYOBJECT,12);
+ const r=await check({...clients(p),apiKey:KEY});
+ safe(r);assert.equal(r.inspectedImageCount,12);
+ assert.equal(JSON.stringify(r).includes('PRIVATE_FILE_NAME'),false);
+});
+
+test('a JSON object with one signature URL is accepted, no raw metadata emitted',async()=>{
+ const p=page();
+ p.submissions.forEach((s,i)=>{
+  s.responses[0].answer=JSON.stringify({
+    url:url(i),name:'PRIVATE_SIGNER_NAME'
+  });
+ });
+ const r=await check({...clients(p),apiKey:KEY});
+ safe(r);assert.equal(r.inspectedImageCount,12);
+});
+
+test('unsafe file-list variants are rejected with safe classification',async()=>{
+ for(const answer of [
+  [],[{url:url(1)},{url:url(2)}],
+  '[{"url": "https://example.com/other.png"}]',
+  JSON.stringify([{url:'http://storage.tally.so/private/a.png?id=1&accessToken=2&signature=3'}]),
+  '{"url": "missing-closing"',
+  [{url:'https://storage.tally.so/other/a.png?id=1&accessToken=2&signature=3'}]
+ ]){
+  const p=page();p.submissions[0].responses[0].answer=answer;
+  let download=0;
+  const r=await check({getApi:async()=>({statusCode:200,body:JSON.stringify(p)}),
+   getImage:async()=>{download++;throw Error('MUST_NOT_FETCH')},apiKey:KEY});
+  safe(r);
+  assert.equal(r.reason,'DEV_SIGNATURE_RESPONSE_LINKS_REQUIRE_REVIEW');
+  assert.equal(r.failureClass,'SIGNATURE_ANSWER_LINK_FORMAT');
+  assert.equal(download,0);
+  assert.equal(Object.values(r.answerShapes).reduce((a,b)=>a+b,0),1);
+  assert.equal(r.signatureResponsesFound,1);
+ }
+});
+
+test('when only formattedAnswer is a valid link, fail closed and count without using it',async()=>{
+ const p=page();
+ p.submissions[0].responses[0].answer='PRIVATE_OTHER_STRING';
+ p.submissions[0].responses[0].formattedAnswer=url(0);
+ let count=0;
+ const r=await check({getApi:async()=>({statusCode:200,body:JSON.stringify(p)}),
+  getImage:async()=>{count++;throw Error('MUST_NOT_FETCH')},apiKey:KEY});
+ safe(r);assert.equal(count,0);
+ assert.equal(r.reason,'DEV_SIGNATURE_RESPONSE_LINKS_REQUIRE_REVIEW');
+ assert.equal(r.formattedAnswerSafeUrlCount,1);
+ assert.equal(r.failureClass,'SIGNATURE_ANSWER_LINK_FORMAT');
+});
+
+test('valid signature links remain unique across structured and direct answers',()=>{
+ const p=page();
+ p.submissions[0].responses[0].answer=[{url:url(0)}];
+ p.submissions[1].responses[0].answer=JSON.stringify([{url:url(0)}]);
+ const r=inspectTestSignatureLinks(p);
+ assert.equal(r.links,null);
+ assert.equal(r.summary.failureClass,'DUPLICATE_SIGNATURE_LINK');
+ assert.equal(r.summary.acceptedReferences,1);
+ assert.equal(JSON.stringify(r.summary).includes('accessToken'),false);
 });
