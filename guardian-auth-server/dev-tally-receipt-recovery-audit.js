@@ -52,7 +52,7 @@ function createDevTallyReceiptRecoveryAudit({
      submissionRef?.path!==SUBMISSIONS+'/'+ref.submissionKey)
    return 'UNKNOWN';
   try{
-   return await db.runTransaction(async tx=>{
+   const state=await db.runTransaction(async tx=>{
     if(typeof tx?.get!=='function')throw Error('READ_TRANSACTION_REQUIRED');
     const a=await tx.get(eventRef);
     const b=await tx.get(submissionRef);
@@ -73,6 +73,7 @@ function createDevTallyReceiptRecoveryAudit({
     return matches(a.data(),'EVENT')&&matches(b.data(),'SUBMISSION')?
      'MATCH':'CONFLICT';
    },{readOnly:true});
+   return ['MATCH','MISSING','PARTIAL','CONFLICT'].includes(state)?state:'UNKNOWN';
   }catch(_){return 'UNKNOWN';}
  }
  return Object.freeze({async inspect({headers,rawBody}={}){
