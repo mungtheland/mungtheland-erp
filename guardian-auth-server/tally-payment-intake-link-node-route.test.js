@@ -10,6 +10,7 @@ async function fixture(){
  await fs.chmod(directory,0o700);
  const route=createDevIntakeLinkNodeRoute({
   privateDirectory:directory,partnerSubjectIds:['owner-a','owner-b'],
+  verifyIntakeSubmission:async id=>id==='intake-1',
   authenticatePartnerPayment:async idToken=>idToken==='valid'?
    {verified:true,status:'active',role:'co-owner',subjectId:'owner-a'}:null
  });
@@ -49,5 +50,14 @@ test('duplicate intake requests fail closed without issuing a second token',asyn
   const duplicate=await f.send();
   assert.equal(duplicate.statusCode,403);
   assert.equal(duplicate.body.paymentEligible,false);
+ }finally{await f.cleanup();}
+});
+
+test('unknown DEV intake submission is rejected before token issuance',async()=>{
+ const f=await fixture();try{
+  const result=await f.send({body:{intakeSubmissionId:'not-in-dev-sheet'}});
+  assert.equal(result.statusCode,403);
+  assert.equal(result.body.reason,'INTAKE_SUBMISSION_UNVERIFIED');
+  assert.equal(result.body.paymentEligible,false);
  }finally{await f.cleanup();}
 });
