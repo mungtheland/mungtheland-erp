@@ -53,7 +53,7 @@ test('form GET only extracts candidate groups and never claims actual webhook fi
  assert.ok(r.checkboxGroupCandidates.every(x=>x.required===true));
 });
 test('an unrecognized production or unrelated form ID is blocked',()=>{
- for(const bad of ['PRzER1','VpJWxM','OQGrdk']){
+ for(const bad of ['PRzER1','VpJWxM','F1Q94W']){
   const r=inspect({...example(),id:bad});safe(r);
   assert.equal(r.reason,'DEV_FORM_ID_OR_BLOCKS_UNVERIFIED');
  }
@@ -111,7 +111,7 @@ test('authenticated read port receives only a single fixed GET against DEV form'
  assert.equal(calls[0].hostname,'api.tally.so');
  assert.equal(calls[0].method,'GET');
  assert.equal(calls[0].path,API_PATH);
- assert.equal(API_PATH,'/forms/F1Q94W');
+ assert.equal(API_PATH,'/forms/OQGrdk');
  assert.equal(API_VERSION,'2025-02-01');
  assert.equal(calls[0].headers.Authorization,'Bearer '+KEY);
  assert.equal(calls[0].headers['tally-version'],API_VERSION);
