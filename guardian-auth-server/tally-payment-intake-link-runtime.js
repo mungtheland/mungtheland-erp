@@ -3,14 +3,14 @@
 const {createDevIntakeLinkService}=require('./tally-payment-intake-link-token');
 const {createDevLinkTokenGenerator}=require('./tally-payment-intake-token-crypto');
 const {createDevUniqueIntakeTokenStore}=require('./tally-payment-intake-unique-store');
-function createDevIntakeLinkRuntime({privateDirectory,authenticate,allowedSubjectIds}={}){
+function createDevIntakeLinkRuntime({privateDirectory,authenticate,allowedSubjectIds,verifyIntakeSubmission}={}){
  if(typeof authenticate!=='function')throw Error('TRUSTED_AUTHENTICATOR_REQUIRED');
  const store=createDevUniqueIntakeTokenStore({directory:privateDirectory});
  return createDevIntakeLinkService({
   generateToken:createDevLinkTokenGenerator(),
   storeTokenOnce:store.storeTokenOnce,
   lookupToken:store.lookupToken,
-  authenticate,allowedSubjectIds
+  authenticate,allowedSubjectIds,verifyIntakeSubmission
  });
 }
 module.exports={createDevIntakeLinkRuntime};
