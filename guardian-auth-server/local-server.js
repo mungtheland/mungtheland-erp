@@ -132,8 +132,17 @@ async function main(){
   if(!authenticatePartnerPayment)throw Error('DEV intake link requires configured partner Firebase authentication');
   const privateDirectory=process.env.MD_DEV_INTAKE_LINK_DIRECTORY;
   if(!privateDirectory||!path.isAbsolute(privateDirectory))throw Error('DEV intake link requires absolute private directory');
+  // Read-only DEV Tally intake response sheet. Require exactly one matching submission ID.
+  const devIntakeSpreadsheetId='1E0HjSRuAkiX1MNJBCllhewOH1kJ8pxHRHbVpccBFHnk';
+  const verifyIntakeSubmission=async submissionId=>{
+   if(!/^[A-Za-z0-9._:-]{1,160}$/.test(submissionId))return false;
+   const response=await sheets.spreadsheets.values.get({spreadsheetId:devIntakeSpreadsheetId,range:"'시트1'!A1:A1000"});
+   const rows=response.data.values||[];
+   if(rows[0]?.[0]!=='Submission ID')return false;
+   return rows.slice(1).filter(row=>row[0]===submissionId).length===1;
+  };
   handleDevIntakeLink=createDevIntakeLinkNodeRoute({
-   privateDirectory,authenticatePartnerPayment,
+   privateDirectory,authenticatePartnerPayment,verifyIntakeSubmission,
    partnerSubjectIds:readPartnerSubjectIds(process.env)
   });
  }
