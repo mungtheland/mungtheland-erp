@@ -41,6 +41,23 @@ git pull --ff-only origin feature/staff-attendance-desktop
 node --test .\dev-payment-atomic-rehearsal.test.js
 ```
 
+## DEV ERP 연결 기록 읽기 전용 점검 (2026-12-01)
+
+- \`dev-erp-mapping-readiness.js\`는 **DEV 결제서 스프레드시트**의 \`DEV_ID_연결검토\` 탭 \`A1:I1000\`만 조회합니다. 모든 분기는 \`status:BLOCKED\`, \`erpApproved:false\`, \`signedContractVerified:false\`, \`paymentEligible:false\`, \`passIssuable:false\`, \`writes:0\`으로 종료됩니다.
+- 실제 DEV 시트의 현재 연결검토 기록은 \`xVG4R95\`의 \`NEEDS_REVIEW\` 1건이며, 이번 결제 \`2j2Z97L\`에 대응하는 행은 없습니다. 따라서 진단 예상 결과는 \`DEV_ERP_MAPPING_ROW_ABSENT\`입니다.
+- **결제 Tally 제출에서 토큰 연결이 검증된 것**과 **ERP 신청 승인·계약 서명이 확인된 것**은 별개입니다. 심지어 \`LINKED\` 행에 ERP 신청 ID와 계약 ID가 있어도, 해당 행만으로 승인·서명을 확정하지 않습니다.
+- \`dev-erp-mapping-audit.js\`는 기존 노트북 ADC를 활용하고 OAuth \`spreadsheets.readonly\` 범위만 요청하며, 고정 DEV 스프레드시트 외에는 조회하지 않습니다.
+
+\`\`\`powershell
+cd "$HOME\mungtheland-dev\guardian-auth-server"
+git pull --ff-only origin feature/staff-attendance-desktop
+node --test .\dev-erp-mapping-readiness.test.js
+$env:GOOGLE_CLOUD_PROJECT = "mungtheland-guardian-test"
+node .\dev-erp-mapping-audit.js 2j2Z97L
+\`\`\`
+
+**남은 차단 요소:** 서명 원본·계약 버전의 검증 가능한 조회, ERP 승인·상품 가격의 신뢰 가능한 조회, 독립적인 은행/카드 수납 증빙, 원자적 중복방지 저장. 새로운 독립 신뢰 포트 없이 Tally/Sheets의 수기 상태를 승인·서명·결제 증거로 승격시키지 않습니다.
+
 ## 실제 확인 기능 구현 전 필수 과제
 
 1. 신뢰 가능한 ERP 입소 승인·서명계약·승인 가격·이용권 대상 조회. Tally 이름·전화번호나 사용자가 입력한 ERP ID로 자동 승인하지 않습니다.
