@@ -114,3 +114,25 @@ node .\dev-contract-version-reconciliation-check.js
 **결론:** 화면 구성은 예상한 5개 동의, 선택적 홍보 동의, 서명 그리기, 보호자 성명 재확인, 최종 승인 후 입소 안내를 포함함. 다만 실제 제출 검증은 계속 NEEDS_REVIEW. REAL_CONTRACT_EVIDENCE_GATE_NOT_CONNECTED 차단 및 신규 구축비 0원 조건 유지. 운영용·개발용 Tally 수정과 테스트 제출 모두 이번 단계에서 미실행.
 
 **후속 읽기 전용 점검:** 에디터에서 체크박스 5개의 Required 설정과 조건식, 홍보 선택 블록, 서명 및 성명 필드의 Required 설정, 질문 ID/양식 내부 ID 확인. 실제 계약 서명 원본과 제출 당시 약관·조건식을 입증하기 전 자동 계약 승인 금지.
+
+
+## 실제 DEV Tally 연결 Google Sheets 응답 저장 점검 — 2026-12-01
+
+현재 연결된 개발용 입소 신청 시트 `1E0HjSRuAkiX1MNJBCllhewOH1kJ8pxHRHbVpccBFHnk`의 `시트1`을 Google Sheets API로 **읽기만** 확인했다. 53열 헤더(`A1:BA1`)와 테스트 응답 영역(`A2:C30`, `D2:D30`, `AO2:BA30`)을 조회했다. **사용자 응답 원문, 개인정보, Submission ID, 서명 URL·이미지 원본을 GitHub에 기록하지 않음.**
+
+| 실제 열 | 관찰 결과 (데이터 12행: 행 2~13) |
+|---|---|
+| A, B, C | Submission ID, Respondent ID, Submitted at: 12행 모두 비어 있지 않음 |
+| AO:AP | 계약 제1~8조 질문·체크 결과: AP 12행 TRUE |
+| AQ:AR | 물림사고 및 책임 질문·체크 결과: AR 12행 TRUE |
+| AS:AT | 건강·행동정보 고지 질문·체크 결과: AT 12행 TRUE |
+| AU:AV | 응급진료 질문·체크 결과: AV 12행 TRUE |
+| AW:AX | 개인정보 수집·이용 질문·체크 결과: AX 12행 TRUE |
+| AY | 홍보 선택값: 12행 모두 동의하지 않음 |
+| AZ | 서명: 12행 모두 **URL 문자열 존재**. 실제 URL 접근, 이미지 원본 바이트, 링크 유효기간, 원본 무결성은 미검증 |
+| BA | 서명자 재입력 이름: 12행 모두 D열 최초 보호자 성명과 문자열 일치 (신원증명 아님) |
+
+- 다섯 필수 동의 질문·응답은 각각 2개 열(질문 텍스트/체크값) 형태로 구분되어 저장됨. 필수 설정의 UI상 별표는 사용자가 앞서 제공한 이미지로 확인했지만 실제 미동의 제출 차단·Tally 내부 질문 ID·버전별 조건식은 여전히 미검증.
+- **같은 제출 행에 전부 존재**한다는 사실은 확인했음. 이는 서명 URL의 원본 이미지 존재, 서명 진정성, 특정 제출 당시 제1~8조 문구와 승인 버전 1.1의 일치·발행이력, 당사자의 적법한 계약 성립을 증명하지 않는다.
+- 사용자가 요청한 최초 신규 구축비 0원에 맞춰 Google Sheets API로 읽기만 수행; Google Sheets/Tally/Firestore/GCS/운영용 폼 편집과 신규 제출 없음.
+- 결과적으로 12행의 응답 저장 구조는 확인되었으나 `contractSignedVerified:false`, `REAL_CONTRACT_EVIDENCE_GATE_NOT_CONNECTED`, 배포·결제·발급 차단 유지.
