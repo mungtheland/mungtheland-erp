@@ -9,7 +9,7 @@ const intakeHeader=['Submission ID','Respondent ID','Submitted at','보호자 �
 const a=(submissionId,status,reason,intakeSubmissionId=null)=>({paymentSubmissionId:submissionId,status,reason,intakeSubmissionId,writes:0,paymentEligible:false});
 const p=(id,guardian,dog,token='SECRET_TOKEN_DO_NOT_SEND')=>[id,'respondent','2026-12-01 04:58:45',token,guardian,'01000000000',dog,'작성 완료','강아지 유치원','일일권',null,null,'2026-12-02'];
 const i=(id,guardian,dog)=>[id,'respondent','2026-11-29',guardian,'01000000000','01000000000',null,dog];
-function fixture({payments=[p('2j2Z97L','TEST-MVP54-10 보호자','TEST-MVP54-10 반려견')],intakes=[i('o9JOLlM','TEST-MVP54-10 보호자','TEST-MVP54-10 반려견')],auditRows=[a('2j2Z97L','INTAKE_REFERENCE_FOUND','VERIFIED_DEV_LINK','o9JOLlM')],badHeaders=false}={}){
+function fixture({payments=[p('2j2Z97L','TEST-MVP54-10 보호자','TEST-MVP54-10 반려견')],intakes=[i('o9JOLlM','TEST-MVP54-10 보호자','TEST-MVP54-10 반려견')],auditRows=[a('2j2Z97L','INTAKE_REFERENCE_FOUND','VERIFIED_DEV_LINK','o9JOLlM')],badHeaders=false,auditFn}={}){
  const calls=[];
  const sheets={spreadsheets:{values:{get:async({spreadsheetId,range})=>{
   calls.push({spreadsheetId,range});
@@ -17,7 +17,7 @@ function fixture({payments=[p('2j2Z97L','TEST-MVP54-10 보호자','TEST-MVP54-10
   if(spreadsheetId===INTAKE)return {data:{values:[intakeHeader,...intakes]}};
   throw Error('UNEXPECTED_SOURCE');
  }}}};
- const service=createDevPaymentReviewService({sheets,directory:'C:\\tmp\\DEV',auditFn:async()=>auditRows});
+ const service=createDevPaymentReviewService({sheets,directory:'C:\\tmp\\DEV',auditFn:auditFn||async()=>auditRows});
  return {service,calls};
 }
 function req({method='GET',authorization='Bearer authenticated-test',host='localhost:8787',remoteAddress='127.0.0.1',origin}={}){
@@ -93,4 +93,36 @@ test('read failures return 503 without exposing details',async()=>{
  const r=res();await handle(req(),r);
  assert.equal(r.result.statusCode,503);
  assert.equal(JSON.stringify(r.result.body).includes('TOKEN_SECRET'),false);
+});
+
+test('review and token audit use identical server-owned snapshots with exactly two Sheets reads',async()=>{
+ let seen;
+ const f=fixture({auditFn:async options=>{
+  seen=options;
+  return [a('2j2Z97L','INTAKE_REFERENCE_FOUND','VERIFIED_DEV_LINK','o9JOLlM')];
+ }});
+ const list=await f.service.list();
+ assert.equal(list.rows[0].status,'INTAKE_REFERENCE_FOUND');
+ assert.equal(seen.paymentRows[1][0],'2j2Z97L');
+ assert.equal(seen.paymentRows[1][3],'SECRET_TOKEN_DO_NOT_SEND');
+ assert.equal(seen.intakeRows[1][0],'o9JOLlM');
+ assert.equal(f.calls.length,2);
+ assert.deepEqual(f.calls.map(x=>x.spreadsheetId).sort(),[INTAKE,PAYMENT].sort());
+});
+test('forged verification claiming a payment grant or write is rejected before display',async()=>{
+ for(const override of [
+  {paymentEligible:true},
+  {writes:1},
+  {status:'LINK_READY'},
+  {status:'INTAKE_REFERENCE_FOUND',reason:'TOKEN_UNVERIFIED'},
+  {status:'INTAKE_REFERENCE_FOUND',intakeSubmissionId:null},
+  {status:'NEEDS_REVIEW',intakeSubmissionId:'o9JOLlM'}
+ ]){
+  const f=fixture({auditRows:[{...a('2j2Z97L','INTAKE_REFERENCE_FOUND','VERIFIED_DEV_LINK','o9JOLlM'),...override}]});
+  await assert.rejects(f.service.list(),/DEV_PAYMENT_AUDIT_SNAPSHOT_MISMATCH/);
+ }
+});
+test('an audit result for a different response cannot be paired with current details',async()=>{
+ const f=fixture({auditRows:[a('other-submission','INTAKE_REFERENCE_FOUND','VERIFIED_DEV_LINK','o9JOLlM')]});
+ await assert.rejects(f.service.list(),/DEV_PAYMENT_AUDIT_SNAPSHOT_MISMATCH/);
 });
