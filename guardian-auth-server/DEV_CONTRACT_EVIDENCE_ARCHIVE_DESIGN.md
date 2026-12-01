@@ -93,3 +93,28 @@ npm.cmd test
 ```
 
 The original developer server need not be restarted; this registry is not wired to its API.
+
+
+## 2026-12-01 GCS object storage port (unit-tested mocks only)
+
+- `dev-contract-gcs-archive-store.js`: server-side low-level Cloud Storage object storage port. NOT wired to local-server.js, Tally submission, production, or approval routes. There is no live bucket configuration and the module does not create, lock or delete buckets.
+- Create-once uses the `ifGenerationMatch: 0` precondition, deriving object name from the SHA-256 of the intake submission ID (not the raw ID). Duplicate names are rejected and never overwritten. An ambiguous upload error is explicitly **unconfirmed** and never automatically retried.
+- Before reading/writing, it validates a separately supplied DEV bucket name, expected project number, locked retention policy (minimum 730 days), uniform bucket-level access and public access prevention. **This is a minimum technical guard, not a legal determination of retention duration from contract termination**, and must not automatically trigger irrevocable Bucket Lock activation.
+- After write, the storage port reads the same immutable generation and checks byte length and SHA-256. Reads are generation-bound and hash-checked; raw bytes are for *internal trusted server code only*, never responses to browser/API.
+- A persisted object returns `PRESERVED_UNAPPROVED` and always `contractSignedVerified:false`, `paymentEligible:false`, `passIssuable:false`. It only means bytes were saved, NOT that the caller was authenticated or the submitted terms were signed.
+- **Major remaining prerequisite:** separate authenticated ingestion service must bind verified provider submission evidence, the exact previously approved contract version, consent selections, signer proof, immutable package manifest, and preservation audit. The object port intentionally does not authenticate the original submission; do not call `createOnce` from HTTP handlers or Tally until the trusted ingestion gate exists.
+- No real signature object, customer information, Google Cloud Storage bucket or billing action was created/modified. Unit tests exercise an in-memory *mock* GCS bucket, including 40 concurrent duplicate uploads, insecure policies, altered bytes, and ambiguous outcomes.
+
+Local worktree test:
+
+```powershell
+cd "$HOME\mungtheland-contract-check"
+git status --short
+git fetch origin feature/dev-contract-archive-design
+git switch --detach origin/feature/dev-contract-archive-design
+cd .\guardian-auth-server
+node --test .\dev-contract-gcs-archive-store.test.js
+npm.cmd test
+```
+
+Expected test count: previous 786 + 9 = 795. Keep the running local DEV review server unchanged: these objects are not wired to it.
