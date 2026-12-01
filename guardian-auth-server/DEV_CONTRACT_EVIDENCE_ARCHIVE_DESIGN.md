@@ -196,3 +196,29 @@ cd .\guardian-auth-server
 node --test .\dev-tally-webhook-replay-ledger.test.js
 npm.cmd test
 ```
+
+
+## DEV Firebase/Firestore webhook integration readiness audit (read-only; not deployed)
+
+- The existing `guardian-auth-server/local-server.js` binds to `127.0.0.1:8787`. It is intentionally **loopback-only** and is **not** a public HTTPS Tally webhook endpoint. Do not expose it with ad-hoc tunnels or public port-forwarding; authenticated ingress, endpoint body-size limits, secret management and monitoring must be separately designed.
+- `dev-webhook-firebase-readiness.js` checks an explicit DEV project `mungtheland-guardian-test`, default Firestore database `(default)`, no production/emulator or alternate service-account JSON settings, and the expected secure Firestore client settings. It reads exactly one fixed non-customer connectivity probe document: `dev_tally_webhook_readiness_v1/connectivity-probe`.
+- A successful document `get()` **only confirms that the currently authenticated ADC principal can reach and read the intended DEV Firestore database**. Missing probe document is fine. It never enumerates real customer records or exposes document contents.
+- The result is always `NEEDS_REVIEW` with `readOnly:true`, `writes:0`, and all of `firestoreWriteVerified:false`, `firestoreTransactionVerified:false`, `webhookIngressVerified:false`, `webhookSecretVerified:false`, `replayLedgerReady:false`, `archiveWriteAuthorized:false`, `paymentEligible:false`, and `passIssuable:false`. Read connectivity is **not evidence of permission for transaction writes** or operational ingest safety.
+- `dev-webhook-firebase-readiness-audit.js` is an independent one-shot CLI using Firebase Admin ADC, not a web server. It validates env and config before connecting, makes that single bounded Firestore read, deletes its Firebase app and suppresses raw credential errors. A Firestore read may incur minimal metered usage. It never creates buckets, Firestore docs, webhook secrets or Tally settings.
+- `dev-webhook-firebase-readiness.test.js` verifies fail-closed project/database/transport/emulator/read settings, safe error redaction, and that read access cannot become write authorization.
+
+Manual Windows check in the **separate** worktree (the existing local payment review server stays running):
+```powershell
+cd "$HOME\mungtheland-contract-check"
+git status --short
+git fetch origin feature/dev-contract-archive-design
+git switch --detach origin/feature/dev-contract-archive-design
+cd .\guardian-auth-server
+node --test .\dev-webhook-firebase-readiness.test.js
+npm.cmd test
+$env:GOOGLE_CLOUD_PROJECT = "mungtheland-guardian-test"
+node .\dev-webhook-firebase-readiness-audit.js
+```
+The CLI emits `DEV_WEBHOOK_FIREBASE_READ_AUDIT_COMPLETE; no writes` and either `DEV_FIRESTORE_READ_REACHABLE_ONLY` or a safe blocked reason. It cannot prove Firestore write access, replay ledger deployment or webhook receiver accessibility.
+
+**Next deployment gates, not yet executed:** security review of HTTPS ingress and Tally form configuration, secret manager, explicit DEV role/IAM controls, one-time safe test webhook and transaction rehearsal with test-only records, invariant checks for contract version v1.0 vs v1.1, collection retention/access governance, and abort/rollback procedures. Never wire payment approval/issuance to webhook delivery alone.
