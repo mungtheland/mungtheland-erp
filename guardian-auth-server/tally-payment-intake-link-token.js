@@ -4,8 +4,8 @@
 const ID=/^[A-Za-z0-9._:-]{1,160}$/;
 const valid=x=>typeof x==='string'&&ID.test(x);
 const fail=reason=>Object.freeze({status:'NEEDS_REVIEW',reason,paymentEligible:false,writes:0});
-function createDevIntakeLinkService({generateToken,storeTokenOnce,lookupToken,authenticate,allowedSubjectIds}={}){
- if([generateToken,storeTokenOnce,lookupToken,authenticate].some(f=>typeof f!=='function')||
+function createDevIntakeLinkService({generateToken,storeTokenOnce,lookupToken,authenticate,allowedSubjectIds,verifyIntakeSubmission}={}){
+ if([generateToken,storeTokenOnce,lookupToken,authenticate,verifyIntakeSubmission].some(f=>typeof f!=='function')||
   !Array.isArray(allowedSubjectIds)||allowedSubjectIds.length!==2||
   new Set(allowedSubjectIds).size!==2||allowedSubjectIds.some(x=>!valid(x)))
   throw Error('TRUSTED_DEV_LINK_PORTS_REQUIRED');
@@ -20,6 +20,7 @@ function createDevIntakeLinkService({generateToken,storeTokenOnce,lookupToken,au
    if(!valid(intakeSubmissionId))return fail('INTAKE_ID_INVALID');
    try{
     if(!await authorize(idToken))return fail('CO_OWNER_PERMISSION_REQUIRED');
+    if(await verifyIntakeSubmission(intakeSubmissionId)!==true)return fail('INTAKE_SUBMISSION_UNVERIFIED');
     const token=await generateToken(); // cryptographically random, >=128 bits, opaque
     if(typeof token!=='string'||!/^[A-Za-z0-9_-]{22,128}$/.test(token))
      return fail('TOKEN_GENERATOR_UNTRUSTED');
