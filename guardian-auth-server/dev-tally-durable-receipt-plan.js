@@ -72,11 +72,13 @@ function createDevTallyDurableReceiptPlan({
   try{write=await receiptPort.createOnce({...ref,canonicalBytes:bytes});}
   catch(_){return outcome('DEV_DURABLE_RECEIPT_WRITE_OUTCOME_UNKNOWN',{
    writes:null,readOnly:false});}
-  if(!['CREATED','ALREADY_EXISTS','UNKNOWN'].includes(write?.status))
+  const created=write?.status==='CREATED'&&write.writes===1;
+  const exists=write?.status==='ALREADY_EXISTS'&&write.writes===0;
+  const unknown=write?.status==='UNKNOWN'&&write.writes===null;
+  if(!created&&!exists&&!unknown)
    return outcome('DEV_DURABLE_RECEIPT_NOT_RECORDED',{
     writes:write?.writes===0?0:null,readOnly:false});
-  const writes=write.status==='CREATED'&&write.writes===1?1:
-   write.status==='ALREADY_EXISTS'&&write.writes===0?0:null;
+  const writes=created?1:exists?0:null;
   const firstVerified=await verifiedReceipt(ref);
   if(!firstVerified)
    return outcome('DEV_DURABLE_RECEIPT_NOT_VERIFIED',{
