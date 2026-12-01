@@ -24,7 +24,7 @@
   <button id="send-verification" type="button" disabled>인증 메일 보내기</button>
   <button id="refresh-check" type="button" disabled>인증 상태 갱신 및 권한 확인</button>
   <button id="sign-out" type="button" disabled>로그아웃</button>
-  <section><h2>개발용 연결 검증</h2><p class="note">임의 테스트 ID로 발급·조회·중복 차단만 확인합니다. 실제 결제 및 이용권 발급은 실행하지 않습니다.</p><button id="link-smoke" type="button" disabled>개발용 연결 검증 실행</button><p id="link-result" role="status" aria-live="polite"></p></section>
+  <section><h2>개발용 연결 검증</h2><p class="note">미존재 ID 차단과 무효 인증만 확인합니다. 실제 결제 및 이용권 발급은 실행하지 않습니다.</p><button id="link-smoke" type="button" disabled>개발용 연결 검증 실행</button><p id="link-result" role="status" aria-live="polite"></p><h3>실제 DEV 제출 ID 검증</h3><p class="note">기존 개발용 입소 신청 ID만 사용하세요. 실행 시 로컬 DEV 토큰 저장소에 토큰 1개가 기록되며, 같은 ID는 재발급할 수 없습니다. 결제서 제출이나 결제·이용권 발급은 하지 않습니다.</p><label for="real-intake-id">개발용 입소 신청 Submission ID</label><input id="real-intake-id" type="text" value="5XN2leQ" autocomplete="off" spellcheck="false"><button id="real-intake-check" type="button" disabled>실제 DEV 제출 ID 연결 검증</button><p id="real-intake-result" role="status" aria-live="polite"></p></section>
   <p id="status" role="status" aria-live="polite">실제 이메일은 버튼을 직접 누를 때만 발송 요청됩니다.</p>
   <script type="module">
     import {initializeApp} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js';
@@ -44,6 +44,7 @@
       $('refresh-check').disabled=!user;
       $('sign-out').disabled=!user;
       $('link-smoke').disabled=!user||!user.emailVerified;
+      $('real-intake-check').disabled=!user||!user.emailVerified;
     }
     onAuthStateChanged(auth,user=>{if(!user)verificationRequested=false;render(user);});
     $('login').addEventListener('submit',async event=>{
@@ -102,6 +103,34 @@
         if(invalid.http===200)throw Error('INVALID_AUTH_CHECK_FAILED');
         report('PASS: 미존재 입소 신청 ID 차단 및 무효 인증 차단. 토큰 발급·결제·이용권 발급 없음.');
       }catch(error){report('FAIL: '+String(error.message||'DEV_LINK_CHECK_FAILED').replace(/[^A-Za-z0-9_ -]/g,''));}
+      finally{render(auth.currentUser);}
+    });
+    $('real-intake-check').addEventListener('click',async()=>{
+      const user=auth.currentUser;if(!user||!user.emailVerified)return;
+      const id=$('real-intake-id').value.trim();
+      if(!/^[A-Za-z0-9._:-]{1,160}$/.test(id)){$('real-intake-result').textContent='FAIL: INVALID_INTAKE_ID';return;}
+      $('real-intake-check').disabled=true;
+      const report=value=>{$('real-intake-result').textContent=value;};
+      report('실제 DEV 제출 ID 조회 및 토큰 연결 검증 중...');
+      try{
+        const bearer=await user.getIdToken(true);
+        const post=async(path,body,token=bearer)=>{
+          const response=await fetch(path,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(body),cache:'no-store'});
+          return {http:response.status,data:await response.json()};
+        };
+        const issued=await post('/dev/intake-links/issue',{intakeSubmissionId:id});
+        if(issued.http!==201||issued.data.status!=='LINK_TOKEN_ISSUED'||issued.data.paymentEligible!==false||typeof issued.data.token!=='string'){
+          const reason=['INTAKE_SUBMISSION_UNVERIFIED','TOKEN_PERSISTENCE_UNCONFIRMED','TOKEN_ISSUANCE_UNAVAILABLE','CO_OWNER_PERMISSION_REQUIRED','DEV_LINK_UNAVAILABLE'].includes(issued.data.reason||issued.data.status)?(issued.data.reason||issued.data.status):'UNKNOWN';
+          throw Error('ISSUE_HTTP_'+issued.http+'_'+reason);
+        }
+        const inspected=await post('/dev/intake-links/inspect',{token:issued.data.token});
+        if(inspected.http!==200||inspected.data.status!=='INTAKE_REFERENCE_FOUND'||inspected.data.intakeSubmissionId!==id||inspected.data.paymentEligible!==false)throw Error('INSPECT_FAILED_'+inspected.http);
+        const duplicate=await post('/dev/intake-links/issue',{intakeSubmissionId:id});
+        if(duplicate.http!==403||duplicate.data.paymentEligible!==false||duplicate.data.reason!=='TOKEN_PERSISTENCE_UNCONFIRMED')throw Error('DUPLICATE_NOT_BLOCKED');
+        const invalid=await post('/dev/intake-links/inspect',{token:issued.data.token},'invalid-test-token');
+        if(invalid.http===200)throw Error('INVALID_AUTH_NOT_BLOCKED');
+        report('PASS: 실제 DEV 제출 ID 확인, 토큰 발급·조회, 중복 차단, 무효 인증 차단. 결제·이용권 발급 없음. 토큰 값은 표시하지 않음.');
+      }catch(error){report('FAIL: '+String(error.message||'REAL_DEV_LINK_CHECK_FAILED').replace(/[^A-Za-z0-9_ -]/g,''));}
       finally{render(auth.currentUser);}
     });
     $('sign-out').addEventListener('click',async()=>{try{await signOut(auth);show('로그아웃 완료');}catch(_){show('로그아웃 실패');}});
