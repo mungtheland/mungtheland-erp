@@ -404,3 +404,50 @@ try {
 - 이 결과나 오류는 운영용 Tally, DEV 시트, ERP 데이터를 변경하지 않았음. 신규 인프라 비용 0원.
 
 **재검사 불필요**. 후속 실계약 증거 연결 단계에서는 승인된 원문·제출시점의 약관/전자서명 링크·독립된 웹훅 서명 검증이 여전히 필요. 2026-11-29 테스트 12건을 2026-12-07 이후 서명한 계약으로 승격하지 않음.
+
+## 제출 당시 계약서 원문 연결 — 2026-12-01 우선 진행
+
+2026-11-29 테스트 제출 12건과 Google Sheets 제출 ID 집합 일치(12/12), 질문 ID 매핑(8/8), 서명 이미지 바이트 PNG(12/12) 확인 완료. 단, 전자서명 이미지 동일 바이트가 세 테스트 응답에서 재사용되는 중복 그룹 1개 확인. **당시 어떤 계약 전문을 봤는지**는 미입증. `REAL_CONTRACT_EVIDENCE_GATE_NOT_CONNECTED` 유지.
+
+### 1. 기간 제한된 Tally 자체 버전 기록 확인이 최우선
+
+Tally 공식 안내 https://tally.so/help/form-version-history 에 따르면 무료 플랜은 **7일간** 버전 기록을 볼 수 있고, 해당 버전에는 텍스트·질문·분기 조건·레이아웃 등이 포함된다. 2026-12-01 현재 **11월 29일 버전이 남아 있을 가능성**이 있으므로 즉시 개발용 Tally `OQGrdk` 편집기 → 우측 상단 **Version history**를 열어 11월 29일 전후 저장 버전의 유무, 타임스탬프, 본문을 **미리보기만** 해야 한다. **Restore, Publish 또는 양식 저장/변경 금지.** 운영용 `PRzER1`은 열거나 수정하지 않음.
+
+주의: 버전은 양식 블록 변경 후 최소 5분 경과 조건에 따라 생성되며 5분 이내 추가 변경은 기존 버전에 반영될 수 있음. 또한 기록된 편집 버전과 당시 **게시된 버전**은 같다는 보장이 없고, 제출 이벤트·웹훅이 기록에 포함되는 것도 아님. 따라서 버전 미리보기를 확보해도 개별 제출에서 표시됐다는 확증은 별도 필요. 계약 v1.1 승인된 원문/시행일 2026-12-07은 여전히 출처 원본 검증 필요. 11월 29일 테스트를 12월 7일 시행 계약으로 소급 승인 금지.
+
+### 2. 현재 DEV 양식 블록 해시 조회 기능 추가
+
+- `dev-tally-current-terms-block-digest.js`: 공식 `GET /forms/OQGrdk` 응답의 **현재** `blocks` 배열 전체를 정렬 키 JSON으로 정규화하고 SHA-256을 계산. 전체 정적 블록을 포함하므로 이는 '계약 전문만의 해시'가 아니라 **현재 폼 블록 구조·본문 스냅샷의 해시**임. HTML/텍스트 원문, 사용자 응답, API 키, 서명 URL은 출력/저장하지 않음.
+- 동시에 현재 HTML/텍스트에서 발견되는 조항 번호(추정), 버전 1.0·1.1 표기(추정), 시행일 2026-12-07 문자열 표시 여부만 **참고 힌트**로 비식별 집계. '제1조부터 제8조까지 동의'와 같이 범위로만 표현된 안내 문구는 실제 8개 조항이 있는 것으로 세지 않도록 조정.
+- `dev-tally-current-terms-block-digest-check.js`: PC에서 단 1회의 고정 `GET /forms/OQGrdk` 호출만 수행. 8MiB 이상 응답/타 폼/잘못된 블록 UUID를 거부. 로컬 파일이나 DB 쓰기 없음.
+- `dev-tally-current-terms-block-digest.test.js`: 합성 테스트 신규 12개. 별도 V8 테스트 12 PASS(키순서 불변, 조항 변경 시 해시 바뀜, 타 양식/잘못된 블록 차단, 개인정보 비노출, 과거 약관 검증 차단 포함). Windows 전체 Node 테스트는 사용자 PC 검증 필요.
+- 모든 결과는 `status:NEEDS_REVIEW`, `historicalPublishedRevisionVerified:false`, `displayedTermsAtSubmissionVerified:false`, `termsEffectiveAtSubmission:false`, `contractSignedVerified:false`, `paymentEligible:false`, `passIssuable:false`를 유지.
+
+사용자 PC는 지난번 총 1021 PASS 확인 후 신규 20+10+6+3+10+12개가 추가됐으므로 **전체 예상 1082개**. 아직 신규 전체 Node 실행은 확인되지 않아 이 수치는 PASS 확정이 아니다.
+
+### 현재 DEV 양식 블록 해시 안전 확인 (버전 기록 확인 후)
+
+```powershell
+cd "$HOME\mungtheland-contract-check"
+$changes = git status --porcelain
+if ($changes) { throw "Git 변경 파일이 있어 중단합니다." }
+git fetch origin feature/dev-contract-archive-design
+git switch --detach origin/feature/dev-contract-archive-design
+cd .\guardian-auth-server
+npm.cmd test
+if ($LASTEXITCODE -ne 0) { throw "테스트 실패로 중단합니다." }
+
+$secure = Read-Host "Tally API Key" -AsSecureString
+$ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
+try {
+  $env:MD_DEV_TALLY_API_KEY = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr)
+  node .\dev-tally-current-terms-block-digest-check.js
+} finally {
+  [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr)
+  Remove-Item Env:MD_DEV_TALLY_API_KEY -ErrorAction SilentlyContinue
+}
+```
+
+기록한 SHA-256은 진단용으로서 나중에 같은 **현재** 블록 내용인지 비교할 수 있지만, 과거 서명 당시 게시·노출 사실을 보증하지 않는다. 별도의 Tally 서명 웹훅 HMAC·수신시각·일련번호 보존 및 원문 증거 프로세스가 아직 없으므로 실계약 자동 승인과 배포 금지.
+
+근거: https://tally.so/help/form-version-history ; https://developers.tally.so/api-reference/endpoint/forms/get .
