@@ -14,6 +14,7 @@
 <body>
   <h1>공동사업자 개발 로그인</h1>
   <p class="note">이 화면은 개발 인증 확인 전용입니다. 결제 내역을 저장하거나 이용권을 발급하지 않습니다.</p>
+  <p id="server-origin" class="note"></p>
   <form id="login">
     <label for="email">이메일</label><input id="email" type="email" autocomplete="username" required>
     <label for="password">비밀번호</label><input id="password" type="password" autocomplete="current-password" required>
@@ -32,6 +33,8 @@
     const auth=getAuth(app);
     const $=id=>document.getElementById(id);
     const show=text=>{$('status').textContent=text;};
+    const origin=window.location.origin;
+    $('server-origin').textContent='현재 접속 서버: '+origin+(window.location.port==='8790'?' (주의: 이전 확인 서버는 8787 포트입니다)':'');
     let verificationRequested=false;
     function render(user){
       $('login').hidden=!!user;
@@ -62,14 +65,16 @@
           reload,
           getIdToken:(current,force)=>current.getIdToken(force),
           authCheck:async token=>{
-            const response=await fetch('/api/dev/partner-payment/auth-check',{headers:{Authorization:'Bearer '+token},cache:'no-store'});
+            let response;
+            try{response=await fetch('/api/dev/partner-payment/auth-check',{headers:{Authorization:'Bearer '+token},cache:'no-store'});}
+            catch(_){show('서버 연결 실패: '+origin+'/api/dev/partner-payment/auth-check. 접속 포트와 서버 실행 상태를 확인하세요.');throw Error('DEV_AUTH_SERVER_UNREACHABLE');}
             let body={};try{body=await response.json();}catch(_){}
             return {authorized:response.ok&&body.authenticated===true&&body.paymentConfirmationAuthorized===true,
               code:safeDiagnosticCode(body.code),httpStatus:response.status};
           }
         });
         show(result.status==='AUTHORIZED'?'Email verified. Server permission confirmed.':result.status==='EMAIL_UNVERIFIED'?'Email verification is pending.':result.status+'. Diagnostic code: '+(result.code||'AUTHENTICATION_FAILED'));
-      }catch(_){show('상태 또는 서버 권한 확인에 실패했습니다. 인증정보는 화면에 표시하지 않았습니다.');}
+      }catch(_){show('상태 또는 서버 권한 확인에 실패했습니다. 접속 서버: '+origin+'. 인증정보는 화면에 표시하지 않았습니다.');}
       finally{render(auth.currentUser);}
     });
     $('sign-out').addEventListener('click',async()=>{try{await signOut(auth);show('로그아웃 완료');}catch(_){show('로그아웃 실패');}});
