@@ -17,7 +17,7 @@ function fixture({payments=[p('2j2Z97L','TEST-MVP54-10 보호자','TEST-MVP54-10
   if(spreadsheetId===INTAKE)return {data:{values:[intakeHeader,...intakes]}};
   throw Error('UNEXPECTED_SOURCE');
  }}}};
- const service=createDevPaymentReviewService({sheets,directory:'C:\\tmp\\DEV',auditFn:auditFn||async()=>auditRows});
+ const service=createDevPaymentReviewService({sheets,directory:'C:\\tmp\\DEV',auditFn:auditFn||(async()=>auditRows)});
  return {service,calls};
 }
 function req({method='GET',authorization='Bearer authenticated-test',host='localhost:8787',remoteAddress='127.0.0.1',origin}={}){
