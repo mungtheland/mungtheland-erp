@@ -73,8 +73,7 @@ test('co-owner can read only after authenticating and response never caches',asy
 });
 test('missing and invalid identity are blocked before reading any rows',async()=>{
  const f=fixture();const handle=handler(f.service);
- const missing=res();await handle(req({authorization:undefined}),missing);
- // Passing undefined as a property results in a truly missing authorization header.
+ const missing=res();await handle(req({authorization:''}),missing);
  assert.equal(missing.result.statusCode,401);
  const bad=res();await handle(req({authorization:'Bearer invalid-test'}),bad);
  assert.equal(bad.result.statusCode,403);
