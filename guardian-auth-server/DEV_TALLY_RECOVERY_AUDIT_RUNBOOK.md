@@ -49,3 +49,44 @@ npm.cmd test
 ```
 
 예상 전체: 기존 887개 + 신규 16개 = **903개**.
+
+
+## 5. 장애 분류 및 배포 전 소스 감사 (합성 검증)
+
+추가된 구성:
+- `dev-tally-recovery-operator-policy.js`: 기존 읽기 전용 복구 진단 10개 코드에 대해 현장 대응 유형과 조사 우선순위를 분류. 결과에는 이벤트 ID, 제출 ID, 개인정보, 원본 요청·HMAC 키를 포함하지 않음. 미상 코드와 모순된 증거는 일괄 `UNVERIFIED_DIAGNOSTIC`으로 차단.
+- `dev-tally-recovery-operator-policy.test.js`: 분류 결과, 충돌 및 증거 필드 모순, 개인정보 비노출, ACK/재전송/복구/발급 미승인 검증.
+- `dev-tally-predeploy-repo-audit.js`: 현재 브랜치의 7개 파일만 읽는, 배포 **불가**를 전제로 한 정적 경계 점검. 기존 로컬 서버의 루프백 바인딩, 웹훅 어댑터 비연결, 테스트 실행 설정, 쓰기 옵션 비활성화, 웹훅 503 차단 경로 및 GCS/Firestore 안전 마커가 있는지만 점검. 문자열 존재 여부 검사는 보안 심사·IAM 검증·실제 부하/복구 실증을 대신할 수 없음.
+- `dev-tally-predeploy-repo-check.js`: 단발성 로컬 읽기 전용 점검 CLI. 실행 결과가 `DEV_PREDEPLOY_SOURCE_CHECKS_ONLY`여도 `status:DEPLOYMENT_BLOCKED`와 `deploymentAllowed:false`를 유지. 오류/불일치 시 코드 2로 종료하며, 클라우드 호출·파일 쓰기·서비스 배포를 하지 않음.
+- `dev-tally-predeploy-repo-audit.test.js`: 실제 로컬 소스 경계 검사 1건과 합성 악의적 변경 시나리오. 단위 테스트 통과는 소스의 일부 안전 마커 확인일 뿐, 인프라 실증은 아님.
+
+복구 운영 규칙:
+| 진단 조건 | 운영자 대응 분류 | 허용 범위 |
+|---|---|---|
+| GCS·Firestore 둘 다 일치 | `AUDIT_CONSISTENT_ONLY` | 기록만 확인, HTTP ACK 및 계약/결제 자동 승인 불가 |
+| GCS만 검증 | `MANUAL_RECOVERY_REVIEW` | 인증된 Tally 원본/재전송 이력 확인 후 별도 승인 절차 |
+| Firestore 기록만 검증 | `MANUAL_INTEGRITY_REVIEW` | 원본 유실·변조 가능성 조사, 자동 재저장 금지 |
+| Firestore 한쪽만 있음 | `MANUAL_INTEGRITY_REVIEW` | 원자성·권한·기록 손상 조사 |
+| 해시·식별자 충돌 | `SECURITY_INVESTIGATION` | 별도 보안 조사, overwrite/병합 금지 |
+| DB 읽기 실패 | `READ_ONLY_RECHECK_REQUIRED` | 운영자 확인 후 읽기 전용 재진단만 |
+| 서명 출처 불명 | `REJECT_UNAUTHENTICATED_DELIVERY` | 추가 저장소 조회/자동 처리 금지 |
+
+**주의:** 모든 분류는 `NEEDS_REVIEW`, `writes:0`, `ackAllowed:false`, `autoRepairAllowed:false`, `automaticRedeliveryAllowed:false`, `paymentEligible:false`, `passIssuable:false` 고정. 복구가 필요한 것으로 표시된다고 해서 자동 복구가 허용되는 것은 아님.
+
+실제 배포 전 아직 완료되지 않은 핵심 과제: 별도 HTTPS Cloud Run 수신기, DEV 전용 비밀키·IAM, 독립 GCS 버킷 정책과 접근 제어, 실제 Firestore create-only 트랜잭션, Tally 실전송 인증, 정확한 계약서 전문/서명 보존과 1.0/1.1 버전·2026-12-07 시행일 문제, 개인정보 보관기간 및 삭제·알림·복구 절차 검토. Cloud Run·버킷 생성·정책 잠금·실제 수신 연결은 수행하지 않았음.
+
+PowerShell 점검:
+
+```powershell
+cd "$HOME\mungtheland-contract-check"
+git status --short
+git fetch origin feature/dev-contract-archive-design
+git switch --detach origin/feature/dev-contract-archive-design
+cd .\guardian-auth-server
+node --test .\dev-tally-recovery-operator-policy.test.js
+node --test .\dev-tally-predeploy-repo-audit.test.js
+npm.cmd test
+node .\dev-tally-predeploy-repo-check.js
+```
+
+예상 전체 테스트: 기존 **903** + 신규 **15**(복구 규칙) + **14**(배포 전 소스 검사) = **932**. 정상 시 CLI에서도 `deploymentAllowed:false`가 출력되어야 함.
