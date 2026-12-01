@@ -259,6 +259,19 @@ async function main(){
    }
    void handlePartnerPaymentAuthCheck(req,res).catch(()=>{if(!res.headersSent)res.writeHead(500,{'Cache-Control':'no-store'});res.end();});return;
   }
+  // Serve only this fixed, non-sensitive DEV read-only probe module.
+  // It is not an API writer and contains no Firebase or Tally credentials.
+  if(requestPath==='/dev/intake-link-readonly-probe.mjs'){
+   if(!handleDevPaymentReview){res.writeHead(404,{'Cache-Control':'no-store'});res.end();return;}
+   const allowedHosts=['localhost:'+port,'127.0.0.1:'+port];
+   if(!allowedHosts.includes(req.headers.host)||req.method!=='GET'){
+    res.writeHead(req.method==='GET'?403:405,{'Cache-Control':'no-store'});res.end();return;
+   }
+   res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8',
+    'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
+   fs.createReadStream(path.join(__dirname,'dev-intake-link-readonly-probe.mjs')).pipe(res);
+   return;
+  }
   if(requestPath==='/dev/payment-review'){
    if(!handleDevPaymentReview){res.writeHead(404,{'Cache-Control':'no-store'});res.end();return;}
    const expectedHosts=['localhost:'+port,'127.0.0.1:'+port];
