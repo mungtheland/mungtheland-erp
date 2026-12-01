@@ -104,3 +104,40 @@ try {
 ~~~
 
 실제 진단 메시지의 **reason / httpStatus만** 공유하고 API 키·원본 요청/응답·서명 링크는 절대 공유하지 않는다. 새 인프라 생성·유료 기능 사용·운영 Tally 변경 없음.
+
+
+## 404 후속 원인 확인: 공식 GET /forms (2026-12-01)
+
+- 사용자 PC에서 공식 Questions API 요청 `GET /forms/F1Q94W/questions`가 실제 HTTP 404로 판명됨. 이 사실만으로 API 키 불량/양식 삭제/잘못된 ID 중 어느 것이 원인인지 확정할 수 없음.
+- Tally 개발 문서에서 `GET /forms/{formId}/questions`와 `GET /forms` 두 경로가 공식 확인됨.
+- 신규 `dev-tally-forms-list-readonly.js`, `.test.js`, `dev-tally-forms-list-readonly-check.js`를 GitHub DEV 브랜치에 추가. 제한된 `GET /forms?page=1&limit=500` 요청만 1회 수행하여 계정에서 접근 가능한 양식 메타데이터 목록을 열람. 제출기록/서명/고객 답변은 조회하지 않음.
+- 출력은 목록 건수, 기존 예상 ID `F1Q94W`의 존재 여부, 개발용 공유 URL slug `OQGrdk`의 ID 일치 여부, **멍더랜드 입소 계약서로 보이는 후보의 ID만** 포함. 이름이 같은 운영/개발 양식이 있을 수 있으므로 이름 일치만으로 DEV라고 확정하거나 기존 고정 form ID를 자동 교체하지 않음.
+- GET /forms 응답의 다른 양식 이름, workspace ID, 사용자 레코드, API 키, HTTP 본문 원문은 터미널/GitHub/공유결과에 출력하지 않음. 페이지가 더 있으면 `MORE_PAGES_NOT_CHECKED`로 표시.
+- 합성 테스트 신규 9개를 작성해 독립 로직 점검 9 PASS. 직전 사용자 PC에서 1021 PASS, 0 FAIL 확인되었고 신규 9개는 아직 전체 Node.js 테스트 미실행. 전체 예상 1030개.
+
+### 안전 실행
+
+```powershell
+cd "$HOME\mungtheland-contract-check"
+$changes = git status --porcelain
+if ($changes) { throw "Git 변경 파일이 있으므로 중단합니다." }
+git fetch origin feature/dev-contract-archive-design
+git switch --detach origin/feature/dev-contract-archive-design
+cd .\guardian-auth-server
+node --test .\dev-tally-forms-list-readonly.test.js
+npm.cmd test
+
+$secure = Read-Host 'Tally API Key (숨김 입력)' -AsSecureString
+$p = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
+try {
+  $env:MD_DEV_TALLY_API_KEY = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($p)
+  node .\dev-tally-forms-list-readonly-check.js
+} finally {
+  [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($p)
+  Remove-Item Env:MD_DEV_TALLY_API_KEY -ErrorAction SilentlyContinue
+}
+```
+
+공식 근거: https://developers.tally.so/api-reference/endpoint/forms/list ; https://developers.tally.so/api-reference/endpoint/forms/questions/list .
+
+결제·발급·실계약 승인 차단 유지. 추가 인프라 신규비용 0원. 운영용 Tally 포함 그 어떤 양식도 수정·삭제하지 않음.
