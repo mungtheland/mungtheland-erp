@@ -5,6 +5,18 @@ const {auditDevPaymentRows}=require('./dev-payment-link-audit');
 const PAYMENT_SHEET='1bnBBzAEOKxk_YnSKKMpCL5iBYLT9-I8Op51N8W37Z2k';
 const INTAKE_SHEET='1E0HjSRuAkiX1MNJBCllhewOH1kJ8pxHRHbVpccBFHnk';
 const ID=/^[A-Za-z0-9._:-]{1,160}$/;
+// Only fixed, non-sensitive diagnostic codes may enter the staff projection.
+// Never expose token, raw file path or provider error message.
+const TOKEN_DIAGNOSTIC_CODES=new Set([
+ 'TOKEN_FORMAT_INVALID','STORE_DIRECTORY_INVALID',
+ 'TOKEN_FILE_MISSING','TOKEN_FILE_UNREADABLE',
+ 'TOKEN_FILE_NOT_REGULAR','TOKEN_FILE_INVALID',
+ 'TOKEN_RECORD_INVALID','TOKEN_REVOKED',
+ 'RESERVATION_FILE_MISSING','RESERVATION_FILE_UNREADABLE',
+ 'RESERVATION_FILE_NOT_REGULAR','RESERVATION_FILE_INVALID',
+ 'RESERVATION_RECORD_INVALID','UNSPECIFIED',
+ 'INTAKE_SHEET_REFERENCE_MISSING_OR_DUPLICATE'
+]);
 const HEADERS={
  payment:{0:'Submission ID',2:'Submitted at',3:'intakeLinkToken',4:'보호자 성함',6:'반려견 이름',8:'어떤 서비스를 이용하시겠습니까?',9:'이용하실 상품을 선택해 주세요.',12:'유치원 일일권 이용 예정일을 선택해 주세요.'},
  intake:{0:'Submission ID',3:'보호자 성함을 입력해 주세요.',7:'반려견 이름을 입력해 주세요.'}
@@ -54,6 +66,10 @@ function createDevPaymentReviewService({sheets,directory,auditFn=auditDevPayment
    let reason=textCell(result.reason,80)||'UNVERIFIED';
    let intakeSubmissionId=null;
    let intakeGuardianName=null,intakeDogName=null;
+   // Read-only categorization; never changes status or links a missing token.
+   const linkDiagnostic=status==='NEEDS_REVIEW'&&
+    ['TOKEN_UNVERIFIED','INTAKE_SUBMISSION_UNVERIFIED'].includes(reason)&&
+    TOKEN_DIAGNOSTIC_CODES.has(result.diagnostic)?result.diagnostic:null;
    if(status==='INTAKE_REFERENCE_FOUND'){
     const matches=intakes.get(result.intakeSubmissionId)||[];
     if(matches.length!==1){status='NEEDS_REVIEW';reason='INTAKE_DETAILS_UNAVAILABLE';}
@@ -72,8 +88,8 @@ function createDevPaymentReviewService({sheets,directory,auditFn=auditDevPayment
     paymentSubmissionId:r[0],submittedAt:textCell(r[2],50),
     guardianName,dogName,service:textCell(r[8],80),
     product:textCell(r[9],80),usageDate:textCell(r[12],40),
-    status,reason,intakeSubmissionId,intakeGuardianName,intakeDogName,
-    paymentEligible:false,writes:0
+    status,reason,linkDiagnostic,intakeSubmissionId,intakeGuardianName,
+    intakeDogName,paymentEligible:false,writes:0
    });
   });
   return Object.freeze({environment:'DEV',readOnly:true,rows,writes:0});
