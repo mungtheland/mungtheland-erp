@@ -92,7 +92,10 @@
         };
         const id='DEV-SMOKE-'+crypto.randomUUID();
         const issued=await post('/dev/intake-links/issue',{intakeSubmissionId:id});
-        if(issued.http!==201||issued.data.paymentEligible!==false||typeof issued.data.token!=='string')throw Error('ISSUE_FAILED_'+issued.http);
+        if(issued.http!==201||issued.data.paymentEligible!==false||typeof issued.data.token!=='string'){
+          const reason=['ORIGIN_NOT_ALLOWED','CO_OWNER_PERMISSION_REQUIRED','TOKEN_PERSISTENCE_UNCONFIRMED','TOKEN_ISSUANCE_UNAVAILABLE','TOKEN_GENERATOR_UNTRUSTED','INTAKE_ID_INVALID','DEV_LINK_UNAVAILABLE'].includes(issued.data.reason||issued.data.status)?(issued.data.reason||issued.data.status):'UNKNOWN';
+          throw Error('ISSUE_FAILED_'+issued.http+'_'+reason);
+        }
         const inspected=await post('/dev/intake-links/inspect',{token:issued.data.token});
         if(inspected.http!==200||inspected.data.intakeSubmissionId!==id||inspected.data.paymentEligible!==false)throw Error('INSPECT_FAILED_'+inspected.http);
         const duplicate=await post('/dev/intake-links/issue',{intakeSubmissionId:id});
