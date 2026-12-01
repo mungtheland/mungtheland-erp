@@ -63,8 +63,10 @@ test('even fully positive synthetic evidence cannot approve, pay or issue',()=>{
  const r=assess({records:[synthetic()]});safe(r);
  assert.equal(r.reason,'DEV_EVIDENCE_BUNDLE_DESIGN_ONLY');
  assert.equal(r.recordCount,1);
- assert.equal(r.recordWithMissingOrUnverifiedEvidenceCount,0);
+ assert.equal(r.recordWithUnsatisfiedClaimRequirementsCount,0);
  assert.equal(r.actualProductionReleaseGateNotConnected,true);
+ assert.equal(r.upstreamClaimsAuthenticated,false);
+ assert.equal(r.allClaimChecksPassingStillNeedsIndependentVerification,true);
  assert.equal(Object.values(r.reasonCounts).every(x=>x===0),true);
 });
 test('2026-11-29 12 test submissions are before Dec 7 KST effective',()=>{
