@@ -82,3 +82,38 @@ $env:GOOGLE_CLOUD_PROJECT = 'mungtheland-guardian-test'
 node .\dev-payment-link-audit.js
 ```
 - `VERIFIED_DEV_LINK`의 개수는 발급 토큰과 시트 입소 ID의 *서버 보관 참조*에 대한 검증이며 **계약 효력/입금/실제 발급 적격이 아님**.
+
+
+## 2026-12-01 실제 DEV 연결토큰 대조 4건 및 원인 세분화
+
+사용자 Windows PC에서 `node .\dev-payment-link-audit.js`를 실행하여 인증된 개발용 Sheets(입소/결제)와 기존 로컬 서버 발급 토큰 스토어를 대조. 출력 내용은 ID/토큰 미포함 고정 사유별 집계:
+
+- 응답 4건: `VERIFIED_DEV_LINK:1`, `TOKEN_UNVERIFIED:2`, `TOKEN_MISSING:1`; 결제 제출 중복·토큰 재사용·입소 중복/누락 검출은 0건.
+- `VERIFIED_DEV_LINK` 1건은 서버 발급 토큰과 입소 신청 참조가 일치했다는 사실만 뜻하며, 계약 서명 유효성·실제 결제·이용권 발급 요건을 입증하지 않음.
+- 기존 코드가 두 건의 서로 다른 원인을 모두 `TOKEN_UNVERIFIED`로 처리하고 있었으므로 **이 시점 실제 원인 세부 분류는 아직 미확인**.
+
+새 코드는 기존 `status/reason` 불변, 금전/이용권/ERP 쓰기 0을 유지하며 `diagnostic` 값을 추가하여 다음 enum을 구분:
+
+- `TOKEN_FORMAT_INVALID`, `STORE_DIRECTORY_INVALID`, `TOKEN_FILE_MISSING`, `TOKEN_FILE_UNREADABLE`, `TOKEN_FILE_NOT_REGULAR`, `TOKEN_FILE_INVALID`, `TOKEN_RECORD_INVALID`, `TOKEN_REVOKED`, `RESERVATION_FILE_MISSING`, `RESERVATION_FILE_UNREADABLE`, `RESERVATION_FILE_NOT_REGULAR`, `RESERVATION_FILE_INVALID`, `RESERVATION_RECORD_INVALID`, `INTAKE_SHEET_REFERENCE_MISSING_OR_DUPLICATE`, `UNSPECIFIED`.
+- `summarizeDevPaymentLinkAudit()`의 새로운 `tokenFailureDiagnosticCounts`만 CLI JSON으로 출력. 서버 보관 토큰, 제출 ID, 실제 파일 경로·레코드·개인정보·오류 메시지는 출력하지 않음. 파일 종류는 읽기 전 `lstat`로 정규파일/심볼릭 링크 검사 및 8KB 상한.
+- 기존 12개 감사 테스트에 신규 6개 추가하여 `dev-payment-link-audit.test.js`는 **총 18개 케이스**. 코드 및 테스트 구문 검사 PASS, V8 모의 저장소에서 2개 TOKEN_FILE_MISSING와 1개 TOKEN_MISSING 요약 정확도 확인. **실제 사용자 Windows Node 18개 테스트와 두 건 실제 세부원인 관찰은 아직 미확인**.
+- 이전 로컬 합성 보관·결제 연결 테스트 사용자 실증 **25/25 PASS**는 변경 전 코드 기준이며, 새 소스 수정에 대한 통합 통과로 소급 표기하지 않음.
+
+### 다음 사용자 PC 안전 실행 (같은 DEV 환경, 무쓰기)
+
+```powershell
+cd "$HOME\mungtheland-contract-check"
+if (git status --porcelain) { throw '변경 파일이 있어 중단합니다.' }
+git fetch origin feature/dev-contract-archive-design
+git switch --detach origin/feature/dev-contract-archive-design
+cd .\guardian-auth-server
+node --test .\dev-payment-link-audit.test.js .\dev-contract-synthetic-local-archive.test.js .\dev-contract-to-erp-critical-path-synthetic.test.js
+if ($LASTEXITCODE -ne 0) { throw '31개 통합 테스트 중 실패' }
+if (-not $env:MD_DEV_INTAKE_LINK_DIRECTORY -or -not (Test-Path -LiteralPath $env:MD_DEV_INTAKE_LINK_DIRECTORY -PathType Container)) {
+  throw 'BLOCKED: 기존 DEV 토큰 폴더가 없거나 설정되지 않음'
+}
+$env:GOOGLE_CLOUD_PROJECT = 'mungtheland-guardian-test'
+node .\dev-payment-link-audit.js
+```
+
+확인 값은 `reasonCounts` 총 4건(기존 1/2/1 동일 기대)과 `tokenFailureDiagnosticCounts`의 2건 세부 분류. 변경된 기존 판정·계약·승인/발급 없음. 운영용 Tally `PRzER1` 및 운영 ERP 접근/수정 없음.
