@@ -45,32 +45,97 @@ function imageMime(bytes){
   return 'image/webp';
  return null;
 }
-function extractTestSignatureLinks(body){
+// Tally REST response.answer is documented as a string, but a signature
+// can be represented as a direct URL or serialized file metadata. Tally's
+// webhook example carries SIGNATURE value as [{id,name,url,mimeType,size}].
+// Accept only one explicitly valid URL, never arbitrary HTML/text or unknown
+// hosts; formattedAnswer is diagnostic-only and is NOT a trusted fallback.
+function safeUrlFailureKind(value){
+ if(typeof value!=='string'||value.length>8192)return 'LINK_NOT_STRING_OR_OVERSIZED';
+ try{
+  const u=new URL(value);
+  if(u.protocol!=='https:')return 'LINK_NOT_HTTPS';
+  if(u.hostname!=='storage.tally.so')return 'LINK_HOST_NOT_ALLOWLISTED';
+  if(u.username||u.password||u.port||u.hash)return 'LINK_EMBEDDED_CREDENTIALS_OR_FRAGMENT';
+  if(!u.pathname.startsWith('/private/'))return 'LINK_PATH_NOT_PRIVATE';
+  if(['id','accessToken','signature'].some(k=>
+   u.searchParams.getAll(k).length!==1||!u.searchParams.get(k)))
+   return 'LINK_REQUIRED_PARAMS_INVALID';
+  return 'LINK_OTHER_INVALID';
+ }catch(_){return 'LINK_MALFORMED';}
+}
+function parseSignatureAnswer(answer){
+ let input=answer,shape='unknown';
+ if(typeof input==='string'){
+  if(secureTallyFileUrl(input))return {url:input,shape:'DIRECT_URL'};
+  if(input.length>32768)return {url:null,shape:'OVERSIZED_STRING'};
+  const trimmed=input.trim();
+  if(!/^[\[{" ]/.test(trimmed)||!['[','{','"'].includes(trimmed[0]))
+   return {url:null,shape:'OTHER_STRING'};
+  try{input=JSON.parse(trimmed);}
+  catch(_){return {url:null,shape:'INVALID_JSON_STRING'};}
+  shape='JSON_';
+ }
+ if(Array.isArray(input)){
+  shape+='ARRAY';
+  if(input.length!==1)return {url:null,shape:'NOT_SINGLE_FILE_ARRAY'};
+  input=input[0];
+ }
+ if(input&&typeof input==='object'&&!Array.isArray(input)){
+  shape=shape?shape+'OBJECT':'OBJECT';
+  input=input.url;
+ }
+ if(typeof input==='string'){
+  if(secureTallyFileUrl(input))
+   return {url:input,shape:shape||'DIRECT_URL'};
+  return {url:null,shape:'URL_INVALID_'+safeUrlFailureKind(input)};
+ }
+ return {url:null,shape:'UNSUPPORTED_ANSWER_STRUCTURE'};
+}
+function inspectTestSignatureLinks(body){
+ const summary={observedSubmissionCount:0,
+  signatureResponsesFound:0,acceptedReferences:0,
+  formattedAnswerSafeUrlCount:0,answerShapes:{}};
+ const problem=(reason)=>({links:null,summary:{...summary,failureClass:reason}});
  if(!body||typeof body!=='object'||Array.isArray(body)||
     body.page!==1||body.hasMore!==false||
     !Array.isArray(body.submissions)||body.submissions.length!==12)
-  return null;
+  return problem('INVALID_PAGE_OR_ROW_COUNT');
  const ids=new Set(),urls=new Set(),links=[];
  for(const record of body.submissions){
+  summary.observedSubmissionCount++;
   if(!record||record.formId!==FORM_ID||record.isCompleted!==true||
     typeof record.id!=='string'||!record.id||ids.has(record.id)||
     typeof record.submittedAt!=='string'||!Array.isArray(record.responses))
-   return null;
+   return problem('INVALID_SUBMISSION_METADATA');
   const t=Date.parse(record.submittedAt);
-  if(!Number.isFinite(t)||t<TEST_DAY_START||t>=TEST_DAY_END)return null;
+  if(!Number.isFinite(t)||t<TEST_DAY_START||t>=TEST_DAY_END)
+   return problem('WRONG_SUBMISSION_DATE');
   ids.add(record.id);
   const found=record.responses.filter(r=>r&&
     r.questionId===PINS.signature.questionId);
-  if(found.length!==1||!secureTallyFileUrl(found[0].answer)||
-     (found[0].submissionId!==undefined&&
-      found[0].submissionId!==record.id)||
-     (found[0].formId!==undefined&&found[0].formId!==FORM_ID))
-   return null;
-  if(urls.has(found[0].answer))return null;
-  urls.add(found[0].answer);
-  links.push(found[0].answer);
+  if(found.length!==1)return problem('SIGNATURE_QUESTION_MISSING_OR_DUPLICATE');
+  summary.signatureResponsesFound++;
+  const field=found[0];
+  if((field.submissionId!==undefined&&
+      field.submissionId!==record.id)||
+     (field.formId!==undefined&&field.formId!==FORM_ID))
+   return problem('SIGNATURE_RESPONSE_IDS_MISMATCH');
+  const parsed=parseSignatureAnswer(field.answer);
+  summary.answerShapes[parsed.shape]=(summary.answerShapes[parsed.shape]||0)+1;
+  // Display-only count, no automatic use: answer is the canonical field.
+  if(secureTallyFileUrl(field.formattedAnswer))
+   summary.formattedAnswerSafeUrlCount++;
+  if(!parsed.url)return problem('SIGNATURE_ANSWER_LINK_FORMAT');
+  if(urls.has(parsed.url))return problem('DUPLICATE_SIGNATURE_LINK');
+  urls.add(parsed.url);
+  links.push(parsed.url);
+  summary.acceptedReferences++;
  }
- return links;
+ return {links,summary};
+}
+function extractTestSignatureLinks(body){
+ return inspectTestSignatureLinks(body).links;
 }
 async function checkDevSignatureImageBytes({
  getApi,getImage,apiKey
@@ -90,10 +155,12 @@ async function checkDevSignatureImageBytes({
  if(!api||api.statusCode!==200||typeof api.body!=='string'||
     !api.body||Buffer.byteLength(api.body,'utf8')>4*1024*1024)
   return result('DEV_SIGNATURE_API_GET_NON_SUCCESS');
- let links;
- try{links=extractTestSignatureLinks(JSON.parse(api.body));}
+ let extraction;
+ try{extraction=inspectTestSignatureLinks(JSON.parse(api.body));}
  catch(_){return result('DEV_SIGNATURE_RESPONSE_SCHEMA_INVALID');}
- if(!links)return result('DEV_SIGNATURE_RESPONSE_LINKS_REQUIRE_REVIEW');
+ if(!extraction.links)return result('DEV_SIGNATURE_RESPONSE_LINKS_REQUIRE_REVIEW',
+  extraction.summary);
+ const links=extraction.links;
  const hashes=new Set(),mimes={png:0,jpeg:0,webp:0};
  let checked=0;
  for(const signedUrl of links){
@@ -122,4 +189,5 @@ async function checkDevSignatureImageBytes({
  });
 }
 module.exports={FORM_ID,MAX_IMAGE_BYTES,secureTallyFileUrl,imageMime,
- extractTestSignatureLinks,checkDevSignatureImageBytes};
+ extractTestSignatureLinks,inspectTestSignatureLinks,parseSignatureAnswer,
+ checkDevSignatureImageBytes};
