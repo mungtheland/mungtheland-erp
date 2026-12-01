@@ -230,3 +230,42 @@ try {
 3. 이후 webhook 서명검증 및 시점별 약관 원문 문제는 별도 처리. 독립된 v1.1 원문·당시 게시 증거가 확인되기 전에는 `REAL_CONTRACT_EVIDENCE_GATE_NOT_CONNECTED` 차단 유지.
 
 **본 결과를 근거로 운영 양식·Tally API·Sheets·Firestore·결제/발급을 수정하지 않았음.** 초기 신규비용 0원.
+
+## 후속: 11월 29일 전자서명 이미지 파일 직접 읽기 전용 검사
+
+실제 Tally API 질문 ID·제출 12건 연결 검증 결과를 바탕으로 **전용 비식별 로컬 메모리 검사** 추가.
+
+- `dev-tally-signature-image-readonly.js`: Tally 공식 REST의 개발용 `OQGrdk`, 2026-11-29 KST 완료된 테스트 12건을 한정해 해당 `JX0GLR` 서명 질문의 `answer` URL만 메모리에서 추출.
+- URL을 `https://storage.tally.so/private/...` + 필수 `id`, `accessToken`, `signature` 매개변수의 형태로 검증하고, 링크 중복/타 폼/잘못된 날짜/누락을 모두 거부. URL과 서명 이미지 자체는 GitHub에 저장하지 않음.
+- `dev-tally-signature-image-readonly-check.js`: **실행한 사용자 PC**에서만 기존 Tally API 키로 REST GET 1회, 그 답에 포함된 12개 Tally 저장소 링크만 HTTPS GET. 다른 사이트로의 리디렉션은 따르지 않음. 이미지당 최대 3 MiB, PNG/JPEG/WebP 파일의 바이트 매직 검사와 메모리상 SHA-256 계산. **개별 바이트·해시·서명 URL·제출 ID·이름·원본 답변은 출력/파일기록 없음**. 총 검사 수·서로 다른 이미지 해시 개수·형식별 개수만 출력.
+- `dev-tally-signature-image-readonly.test.js`: 정상 데이터·다른/악성 호스트·중복·이상한 파일·날짜 이탈·인증 오류·비공개 문자열 유출 방지 등에 대한 신규 합성 테스트 **10개**, 별도 로직 점검 10 PASS.
+- **검사 결과는 전자서명 링크에서 실제 이미지 파일을 읽을 수 있다는 사실과 파일 바이트 형식/일시적 체크섬만 증명함.** 서명 진정성, 제출 당시 immutable 원본, 서명자 실명 확인, 당시 계약서 약관 버전, 서명 파일과 Sheets Submission ID의 영구 매핑은 증명하지 않음. 모든 `contractSignedVerified:false`, `paymentEligible:false`, `passIssuable:false` 유지.
+- 이번 작업은 GitHub DEV 브랜치 코드/설계 기록만 추가했으며 Tally 폼, 운영 ERP, Sheets, Firestore, GCS, Cloud Run을 수정하지 않음. 신규 인프라 비용 0원.
+
+마지막 사용자 전체 테스트 성공 확인은 1021 PASS. 그 다음 현재 질문 매핑+REST ID 신규 20개, 이미지 파일 10개 = **예상 전체 1051개**, 새 테스트까지 PC 전체 실행하기 전 1051 PASS를 확정하지 않음.
+
+### 사용자 PC에서 0원 읽기 전용 검사
+
+```powershell
+cd "$HOME\mungtheland-contract-check"
+$changes = git status --porcelain
+if ($changes) { throw "작업 트리에 변경 파일이 있어 중단합니다." }
+git fetch origin feature/dev-contract-archive-design
+git switch --detach origin/feature/dev-contract-archive-design
+cd .\guardian-auth-server
+npm.cmd test
+
+$secure = Read-Host 'Tally API Key' -AsSecureString
+$ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
+try {
+  $env:MD_DEV_TALLY_API_KEY = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr)
+  node .\dev-tally-signature-image-readonly-check.js
+} finally {
+  [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr)
+  Remove-Item Env:MD_DEV_TALLY_API_KEY -ErrorAction SilentlyContinue
+}
+```
+
+출력 `DEV_SIGNATURE_IMAGE_BYTES_OBSERVED_ONLY`는 파일 형식 검증 성공일 뿐 계약 승인이 아님. 비정상 URL이나 파일이면 개별 개인정보를 보여주지 않고 FAIL CLOSED.
+
+공식 참고: https://tally.so/help/electronic-signatures ; https://tally.so/help/create-a-pdf-from-form-responses .
