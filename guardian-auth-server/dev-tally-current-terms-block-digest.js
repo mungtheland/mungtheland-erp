@@ -57,22 +57,40 @@ function collectVisibleHtml(html){
  // arbitrary objects into contract text. Keep it memory-only and heuristic.
 function safeHtmlSchemaVisibleText(schema){
  if(!Array.isArray(schema)||schema.length>3000)return null;
- const pieces=[];let chars=0;
- for(const part of schema){
-  if(!Array.isArray(part)||typeof part[0]!=='string'||
-     part[0].length>100000||part.length<1||part.length>3)
-   return null;
-  chars+=part[0].length;
-  if(chars>500000)return null;
-  pieces.push(part[0]);
+ const runs=[],stats={nodes:0,innerContainers:0,nestedRunCount:0,
+  maxDepth:0,chars:0};
+ // A run is [visibleString, formattingArray?]; NEVER visit formatting
+ // arrays after the first string. A container is an array of runs or
+ // nested containers. The grammar is conservative and rejects objects.
+ function visit(node,depth){
+  if(!Array.isArray(node)||depth>12||node.length>3000)return false;
+  if(++stats.nodes>12000)return false;
+  stats.maxDepth=Math.max(stats.maxDepth,depth);
+  if(node.length===0)return true;
+  if(typeof node[0]==='string'){
+   if(node.length>3||node.slice(1).some(x=>x!==null&&!Array.isArray(x)))
+    return false;
+   const value=node[0];
+   if(value.length>100000||(stats.chars+=value.length)>500000)return false;
+   runs.push(value);
+   stats.nestedRunCount++;
+   return true; // explicitly skip formatting metadata at index >= 1
+  }
+  if(node.some(x=>!Array.isArray(x)))return false;
+  stats.innerContainers++;
+  for(const item of node)if(!visit(item,depth+1))return false;
+  return true;
  }
+ if(!visit(schema,0))return null;
+ // Don't assume the returned strings correspond to what was published.
  return Object.freeze({
-  text:collectVisibleHtml(pieces.join('')),
-  runCount:schema.length,
-  originalCharacters:chars
+  text:collectVisibleHtml(runs.join('')),
+  runCount:stats.nestedRunCount,
+  originalCharacters:stats.chars,
+  nestedContainerCount:stats.innerContainers,
+  maxSchemaDepth:stats.maxDepth
  });
 }
-
 function textCandidates(blocks){
  const seen=new Set(),parts=[];
  const diagnostics={
@@ -81,7 +99,9 @@ function textCandidates(blocks){
   textBlockEmptyHtmlCount:0,totalStaticHtmlChars:0,
   staticHtmlNumericEntityCount:0,
   safeHtmlSchemaBlockCount:0,safeHtmlSchemaRunCount:0,
-  safeHtmlSchemaTextCharacters:0,safeHtmlSchemaInvalidCount:0
+  safeHtmlSchemaTextCharacters:0,safeHtmlSchemaInvalidCount:0,
+  safeHtmlSchemaTextBlockCount:0,safeHtmlSchemaTextBlockInvalidCount:0,
+  safeHtmlSchemaNestedContainerCount:0,safeHtmlSchemaMaxDepth:0
  };
  // Only known, non-answer presentation block fields.
  const candidateTypes=new Set(['TEXT','FORM_TITLE','TITLE','LABEL',
@@ -93,11 +113,19 @@ function textCandidates(blocks){
   if(!payload||typeof payload!=='object'||Array.isArray(payload))continue;
   if(Object.prototype.hasOwnProperty.call(payload,'safeHTMLSchema')){
    const safe=safeHtmlSchemaVisibleText(payload.safeHTMLSchema);
-   if(!safe)diagnostics.safeHtmlSchemaInvalidCount++;
-   else{
+   if(!safe){
+    diagnostics.safeHtmlSchemaInvalidCount++;
+    if(block.type==='TEXT')diagnostics.safeHtmlSchemaTextBlockInvalidCount++;
+   }else{
+    // Count across eligible presentation blocks (TEXT + titles), and
+    // separately count the TEXT-only subset to avoid 60 vs 16 confusion.
     diagnostics.safeHtmlSchemaBlockCount++;
+    if(block.type==='TEXT')diagnostics.safeHtmlSchemaTextBlockCount++;
     diagnostics.safeHtmlSchemaRunCount+=safe.runCount;
     diagnostics.safeHtmlSchemaTextCharacters+=safe.originalCharacters;
+    diagnostics.safeHtmlSchemaNestedContainerCount+=safe.nestedContainerCount;
+    diagnostics.safeHtmlSchemaMaxDepth=Math.max(
+     diagnostics.safeHtmlSchemaMaxDepth,safe.maxSchemaDepth);
     parts.push(safe.text);
    }
   }
