@@ -92,9 +92,24 @@ async function inspectDevQuestionsWithGet({get,apiKey,projectId=PROJECT}={}){
    })
   });
  }catch(_){return report('DEV_QUESTIONS_GET_UNAVAILABLE');}
- if(!r||r.statusCode!==200||!r.body||
-    (typeof r.body==='string'&&Buffer.byteLength(r.body,'utf8')>2*1024*1024))
-  return report('DEV_QUESTIONS_GET_NON_SUCCESS');
+ // Report only the HTTP status category; NEVER include the response body,
+ // Authorization header, URL query, proxy error details or API key.
+ if(!r||!Number.isInteger(r.statusCode)||r.statusCode<100||
+    r.statusCode>599)
+  return report('DEV_QUESTIONS_GET_INVALID_HTTP_STATUS');
+ if(r.statusCode!==200){
+  const status=r.statusCode;
+  const code=status===400?'BAD_REQUEST':
+   status===401?'AUTH_INVALID':
+   status===403?'ACCESS_FORBIDDEN':
+   status===404?'FORM_NOT_FOUND':
+   status===429?'RATE_LIMITED':
+   status>=500?'SERVER_ERROR':'OTHER_FAILURE';
+  return report('DEV_QUESTIONS_HTTP_'+code,{httpStatus:status});
+ }
+ if(!r.body||(typeof r.body==='string'&&
+    Buffer.byteLength(r.body,'utf8')>2*1024*1024))
+  return report('DEV_QUESTIONS_GET_EMPTY_OR_OVERSIZED_RESPONSE');
  try{
   return readQuestionCatalog(typeof r.body==='string'?
     JSON.parse(r.body):r.body);
