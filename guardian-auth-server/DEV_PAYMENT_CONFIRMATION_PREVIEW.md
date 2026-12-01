@@ -25,6 +25,22 @@
 - `dev-payment-confirmation-dry-run.js`와 로컬 `/api/dev/payment-confirmation/preview`에 연결했습니다. `writes:0`, `paymentEligible:false`, `passIssuable:false`를 유지합니다.
 - 이 상태는 **결제 승인 구현 완료가 아니라 사전검증 및 근거 확인 단계**입니다.
 
+## 결제 확인 중복·동시 실행 모의 검증
+
+- `dev-payment-atomic-rehearsal.js`와 `dev-payment-atomic-rehearsal.test.js`를 추가했습니다.
+- 서버의 기존 결제 보안 정책이 생성한 `PLAN_ONLY` 증빙만 시험 입력으로 허용합니다. DEV 프로젝트만 대상으로 하며 **실제 결제 승인은 수행하지 않습니다**.
+- 요청 ID, ERP 신청 ID, 이용권 ID, 결제 참조번호에 대해 독립적인 SHA-256 키를 만들고, 한 번의 **메모리 원자적 처리 모의**에서 네 키의 중복을 확인합니다. 은행/카드 거래참조 및 보호자 개인정보는 결과에 출력하지 않습니다.
+- 동일 요청이 40건 동시 발생해도 모의 기록 1건만 생성되며, 이후 동일한 요청의 반복은 재요청으로 처리됩니다. 다른 공동사업자가 나중에 다시 시도해도 시간·판정 ID 변경만으로 중복 기록되지 않도록 검증합니다.
+- 모의 기록 수는 **프로세스 메모리**에만 존재합니다. `writes:0`, `paymentEligible:false`, `passIssuable:false`를 반환합니다.
+- 현재 실제 결제 증빙이 없고, Firestore 등 실제 원자적 트랜잭션 저장소가 연결되지 않았으므로 **실제 승인·발급·시트 변경 기능은 여전히 비활성화**입니다.
+- 단순 Google Sheets `appendRow` 또는 `values.update`는 독립적인 유일성 제약/원자적 CAS를 보장하지 않으므로 실제 승인 저장에 사용해서는 안 됩니다.
+
+```powershell
+cd "$HOME\mungtheland-dev\guardian-auth-server"
+git pull --ff-only origin feature/staff-attendance-desktop
+node --test .\dev-payment-atomic-rehearsal.test.js
+```
+
 ## 실제 확인 기능 구현 전 필수 과제
 
 1. 신뢰 가능한 ERP 입소 승인·서명계약·승인 가격·이용권 대상 조회. Tally 이름·전화번호나 사용자가 입력한 ERP ID로 자동 승인하지 않습니다.
