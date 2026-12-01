@@ -15,7 +15,7 @@
   a{color:#174ea6}.panel{background:#fff;border:1px solid #d9dfe8;border-radius:12px;padding:16px;margin:14px 0}
   .stats{display:flex;flex-wrap:wrap;gap:16px}.metric{min-width:140px}
   .metric strong{font-size:1.55rem;display:block}.metric span{color:#667085;font-size:.84rem}
-  .scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;min-width:880px}
+  .scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;min-width:1120px}
   th{text-align:left;background:#f2f5f9;font-size:.82rem;font-weight:700;padding:12px}
   td{padding:12px;border-top:1px solid #e9edf2;vertical-align:top;font-size:.9rem}
   small{display:block;color:#667085;margin-top:4px}.pill{border-radius:999px;padding:4px 9px;font-size:.77rem;font-weight:700;display:inline-block}
@@ -39,7 +39,7 @@
  </div></section>
  <section class="panel" id="review-table" hidden aria-label="결제 검토 목록">
   <div class="scroll"><table>
-   <thead><tr><th>결제 ID / 제출일</th><th>보호자 / 반려견</th><th>서비스 / 상품</th><th>연결 상태</th><th>입소 신청 ID / 사유</th><th>결제 확인 사전검증</th></tr></thead>
+   <thead><tr><th>결제 ID / 제출일</th><th>보호자 / 반려견</th><th>서비스 / 상품</th><th>연결 상태</th><th>입소 신청 ID / 사유</th><th>결제 확인 사전검증</th><th>ERP·계약 원본 확인</th></tr></thead>
    <tbody id="rows"></tbody>
   </table></div>
  </section>
@@ -116,6 +116,48 @@
     finally{checkButton.disabled=false;}
    });
    previewCell.append(checkButton,previewState);tr.appendChild(previewCell);
+   const contractCell=document.createElement('td');
+   const contractButton=document.createElement('button');contractButton.type='button';
+   contractButton.textContent='ERP·계약 검토';
+   contractButton.setAttribute('aria-label','결제 '+item.paymentSubmissionId+' ERP·계약 검토');
+   const contractState=document.createElement('small');contractState.setAttribute('role','status');
+   contractState.textContent='미확인 · 승인 및 서명 원본 별도 검증';
+   contractButton.addEventListener('click',async()=>{
+    if(contractButton.disabled||!auth.currentUser)return;
+    contractButton.disabled=true;contractState.textContent='원본 참조 상태 조회 중…';
+    try{
+     const token=await auth.currentUser.getIdToken();
+     const endpoint='/api/dev/erp-contract/readiness?paymentSubmissionId='+encodeURIComponent(item.paymentSubmissionId);
+     const response=await fetch(endpoint,{method:'GET',
+      headers:{Authorization:'Bearer '+token},cache:'no-store'});
+     const result=await response.json();
+     if(!response.ok||result.status!=='NEEDS_REVIEW'||result.readOnly!==true||
+       result.writes!==0||result.erpApproved!==false||
+       result.contractSignedVerified!==false||result.paymentEligible!==false||
+       result.passIssuable!==false)throw Error('DEV_CONTRACT_RESULT_INVALID');
+     const erpReasons={
+      DEV_ERP_MAPPING_ROW_ABSENT:'ERP 연결 기록 없음',
+      DEV_ERP_MAPPING_REQUIRES_REVIEW:'ERP 연결 검토 필요',
+      DEV_ERP_MAPPING_DUPLICATE:'ERP 연결 기록 중복',
+      TRUSTED_ERP_APPROVAL_AND_CONTRACT_REQUIRED:'ERP 승인 원본 추가 확인 필요'
+     };
+     const contractReasons={
+      DEV_CONTRACT_ORIGINAL_AND_VERSION_UNVERIFIED:'서명 링크 확인 · 서명 원본/계약 버전 미검증',
+      DEV_CONTRACT_CONSENT_SELECTIONS_MISSING:'필수 동의 선택 누락',
+      DEV_CONTRACT_SIGNATURE_REFERENCE_MISSING:'서명 참조 없음',
+      DEV_CONTRACT_SIGNER_MISMATCH:'서명자 성함 불일치',
+      DEV_CONTRACT_SOURCE_SCHEMA_INVALID:'계약 신청서 구조 확인 필요'
+     };
+     const erp=erpReasons[result.erpMappingReason]||'ERP 승인 미검증';
+     const contract=contractReasons[result.contractSourceReason]||
+       '계약 원본·서명 확인 필요';
+     const flags=result.sourceRequiredConsentsPresent===5?
+       ' (선택 기록 5/5)': '';
+     contractState.textContent='검토 필요 · '+erp+' / '+contract+flags;
+    }catch(_){contractState.textContent='ERP·계약 조회 실패 · 개발 서버와 인증 확인';}
+    finally{contractButton.disabled=false;}
+   });
+   contractCell.append(contractButton,contractState);tr.appendChild(contractCell);
    tbody.appendChild(tr);
   }
   $('total').textContent=String(data.rows.length);
