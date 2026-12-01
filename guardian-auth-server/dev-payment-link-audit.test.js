@@ -5,7 +5,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs/promises');
 const os=require('node:os');
 const path=require('node:path');
-const {audit}=require('./dev-payment-link-audit');
+const {audit,auditDevPaymentRows}=require('./dev-payment-link-audit');
 const {createDevUniqueIntakeTokenStore}=require('./tally-payment-intake-unique-store');
 const INTAKE_SHEET='1E0HjSRuAkiX1MNJBCllhewOH1kJ8pxHRHbVpccBFHnk';
 const PAYMENT_SHEET='1bnBBzAEOKxk_YnSKKMpCL5iBYLT9-I8Op51N8W37Z2k';
@@ -100,5 +100,29 @@ test('unexpected sheet headers prevent linkage',async()=>{
  await withStore(async directory=>{
   const f=sheetsFixture({payments:[row('payment-1',VALID_TOKEN)],intakes:[['Wrong header'],[TEST_INTAKE]]});
   await assert.rejects(audit({sheets:f.sheets,directory}),/DEV_SHEET_HEADER_MISMATCH/);
+ });
+});
+
+test('shared payment and intake snapshots are audited without any additional Sheets request',async()=>{
+ await withStore(async directory=>{
+  const f=sheetsFixture({payments:[row('payment-valid',VALID_TOKEN)]});
+  const paymentRows=[HEADER,row('payment-valid',VALID_TOKEN)];
+  const intakeRows=[['Submission ID'],[TEST_INTAKE]];
+  const result=await auditDevPaymentRows({paymentRows,intakeRows,directory});
+  assert.equal(result.length,1);
+  assert.equal(result[0].paymentSubmissionId,'payment-valid');
+  assert.equal(result[0].intakeSubmissionId,TEST_INTAKE);
+  assert.equal(result[0].status,'INTAKE_REFERENCE_FOUND');
+  assert.equal(result[0].paymentEligible,false);
+  assert.equal(result[0].writes,0);
+  assert.equal(f.requests.length,0);
+ });
+});
+test('shared snapshots with fabricated token and duplicate payment fail closed',async()=>{
+ await withStore(async directory=>{
+  const paymentRows=[HEADER,row('payment-duplicate',VALID_TOKEN),row('payment-duplicate','FAKE_TOKEN_12345678912345678')];
+  const result=await auditDevPaymentRows({paymentRows,intakeRows:[['Submission ID'],[TEST_INTAKE]],directory});
+  assert.deepEqual(result.map(r=>r.reason),['PAYMENT_SUBMISSION_DUPLICATE','PAYMENT_SUBMISSION_DUPLICATE']);
+  assert.ok(result.every(r=>r.status==='NEEDS_REVIEW'&&r.paymentEligible===false&&r.writes===0));
  });
 });
