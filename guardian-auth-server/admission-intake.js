@@ -327,6 +327,10 @@ function createAdmissionWorkflow({ repository, authenticateStaff, authenticateSu
     if (!accepted || accepted.accepted !== true) fail('CONTRACT_EVIDENCE_REQUIRED', 409);
     if (!['VERIFIED_ACTUAL', 'SYNTHETIC_FIXTURE'].includes(contractPolicy.sourceVerification)) fail('CONTRACT_SOURCE_UNVERIFIED', 409);
     if (accepted.version !== contractPolicy.version || accepted.effectiveDate !== contractPolicy.effectiveDate) fail('CONTRACT_VERSION_MISMATCH', 409);
+    // A policy flag is not an authenticated, immutable contract/consent/signature
+    // package. The real verification adapter is deliberately NOT connected.
+    // Do not turn VERIFIED_ACTUAL into an approval shortcut before that gate exists.
+    if (contractPolicy.sourceVerification === 'VERIFIED_ACTUAL') fail('REAL_CONTRACT_EVIDENCE_GATE_NOT_CONNECTED', 409);
     if (contractPolicy.sourceVerification === 'SYNTHETIC_FIXTURE' && record.sourceChannel !== 'SYNTHETIC_FIXTURE') fail('SYNTHETIC_CONTRACT_ON_NONTEST_RECORD', 409);
     record.status = 'CONTRACTED';
     record.contractEvidenceHistory.push({
