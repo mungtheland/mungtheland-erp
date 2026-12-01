@@ -360,3 +360,18 @@ test('all current-form hashes remain tied to full blocks rather than parser text
  assert.equal(a.currentFormBlocksDigestObserved,true);
  assert.equal(a.historicalPublishedRevisionVerified,false);
 });
+
+
+test('standalone HEADING1 contract header is read as a static clause marker',()=>{
+ const f=fixture();
+ f.blocks=[
+  {uuid:'safe-heading1-test',type:'HEADING1',
+   payload:{safeHTMLSchema:[['제1조 서비스',[]]]}},
+  {uuid:'safe-text-test',type:'TEXT',
+   payload:{safeHTMLSchema:[[['제2조 안전',[]]]]}}
+ ];
+ const r=inspect(f);safe(r);
+ assert.deepEqual(r.possibleClauseNumbers,[1,2]);
+ assert.equal(r.safeHtmlSchemaBlockCount,2);
+ assert.equal(r.safeHtmlSchemaTextBlockCount,1);
+});
