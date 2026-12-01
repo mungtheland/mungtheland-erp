@@ -274,3 +274,54 @@ test('valid signature links remain unique across structured and direct answers',
  assert.equal(r.summary.acceptedReferences,1);
  assert.equal(JSON.stringify(r.summary).includes('accessToken'),false);
 });
+
+
+test('duplicate content metadata gives grouped counts but no IDs, hashes or URLs',async()=>{
+ const c=clients();
+ c.getImage=async request=>{
+  const i=Number(new URL(request.url).searchParams.get('id').slice(3));
+  // 12 image files -> 10 unique byte streams; two duplicated pairs.
+  const byte=i===1?0:i===3?2:i-2;
+  return {statusCode:200,body:Buffer.concat([image,Buffer.from([byte])])};
+ };
+ const r=await check({...c,apiKey:KEY});safe(r);
+ assert.equal(r.inspectedImageCount,12);
+ assert.equal(r.distinctImageHashCount,10);
+ assert.equal(r.duplicateImageExtraFileCount,2);
+ assert.equal(r.duplicateImageGroupCount,2);
+ assert.deepEqual(r.duplicateImageGroupSizes,{'2':2});
+ assert.equal(r.duplicateImageContentRequiresManualReview,true);
+ assert.equal(r.contractSignedVerified,false);
+ for(const prohibited of ['SYNTHETIC_RESPONSE_', 'NOT_REAL_','storage.tally.so',
+  'accessToken','PRIVATE_PERSON_DATA'])
+  assert.equal(JSON.stringify(r).includes(prohibited),false);
+});
+
+test('triple-repeat distribution distinguished from two pairs without identifying people',async()=>{
+ const c=clients();
+ c.getImage=async request=>{
+  const i=Number(new URL(request.url).searchParams.get('id').slice(3));
+  const byte=i<3?0:i-2;
+  return {statusCode:200,body:Buffer.concat([image,Buffer.from([byte])])};
+ };
+ const r=await check({...c,apiKey:KEY});safe(r);
+ assert.equal(r.distinctImageHashCount,10);
+ assert.equal(r.duplicateImageExtraFileCount,2);
+ assert.equal(r.duplicateImageGroupCount,1);
+ assert.deepEqual(r.duplicateImageGroupSizes,{'3':1});
+ assert.equal(r.duplicateImageContentRequiresManualReview,true);
+});
+
+test('unique image bytes do not cause manual-duplicate warning',async()=>{
+ const c=clients();
+ c.getImage=async request=>{
+  const i=Number(new URL(request.url).searchParams.get('id').slice(3));
+  return {statusCode:200,body:Buffer.concat([image,Buffer.from([i])])};
+ };
+ const r=await check({...c,apiKey:KEY});safe(r);
+ assert.equal(r.distinctImageHashCount,12);
+ assert.equal(r.duplicateImageExtraFileCount,0);
+ assert.equal(r.duplicateImageGroupCount,0);
+ assert.deepEqual(r.duplicateImageGroupSizes,{});
+ assert.equal(r.duplicateImageContentRequiresManualReview,false);
+});
