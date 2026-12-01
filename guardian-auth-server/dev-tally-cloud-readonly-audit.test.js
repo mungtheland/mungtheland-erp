@@ -107,8 +107,14 @@ test('caller without create or read grant is never inferred to be write-capable'
  }
 });
 test('invalid, foreign and missing bucket targets never trigger GCS calls',async()=>{
+ const missing=setup();
+ const absent=await make({
+  env:baseEnv(),firestoreDb:missing.db,bucketReader:missing.bucketReader
+ }).inspect();
+ safe(absent);
+ assert.equal(absent.reason,'DEV_CLOUD_GCS_BUCKET_CONFIG_MISSING');
+ assert.equal(missing.calls.metadata,0);
  for(const opts of [
-  {bucketName:undefined,projectNumber:undefined},
   {bucketName:'production-receipts'},
   {bucketName:'../sandbox'},
   {bucketName:BUCKET,projectNumber:'not-a-project-number'},
