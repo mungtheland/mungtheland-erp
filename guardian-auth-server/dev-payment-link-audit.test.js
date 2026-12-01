@@ -1,0 +1,104 @@
+'use strict';
+// In-memory Google Sheets + isolated temporary token store. Never accesses live data.
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs/promises');
+const os=require('node:os');
+const path=require('node:path');
+const {audit}=require('./dev-payment-link-audit');
+const {createDevUniqueIntakeTokenStore}=require('./tally-payment-intake-unique-store');
+const INTAKE_SHEET='1E0HjSRuAkiX1MNJBCllhewOH1kJ8pxHRHbVpccBFHnk';
+const PAYMENT_SHEET='1bnBBzAEOKxk_YnSKKMpCL5iBYLT9-I8Op51N8W37Z2k';
+const HEADER=['Submission ID','Respondent ID','Submitted at','intakeLinkToken'];
+const VALID_TOKEN='abcdefghijklmnopqrstuvwxyz0123456789_-TEST';
+const TEST_INTAKE='4aZj0ZA';
+function sheetsFixture({payments=[],intakes=[['Submission ID'],[TEST_INTAKE]],denyPayment=false}={}){
+ const requests=[];
+ return {requests,sheets:{spreadsheets:{values:{get:async ({spreadsheetId,range})=>{
+  requests.push({spreadsheetId,range});
+  if(spreadsheetId===PAYMENT_SHEET){
+   if(denyPayment){const e=Error('Permission denied');e.code=403;throw e;}
+   return {data:{values:[HEADER,...payments]}};
+  }
+  if(spreadsheetId===INTAKE_SHEET)return {data:{values:intakes}};
+  throw Error('UNEXPECTED_SHEET');
+ }}}}};
+}
+async function withStore(run){
+ const directory=await fs.mkdtemp(path.join(os.tmpdir(),'mungtheland-dev-audit-'));
+ await fs.chmod(directory,0o700);
+ try{
+  const store=createDevUniqueIntakeTokenStore({directory});
+  assert.equal(await store.storeTokenOnce({token:VALID_TOKEN,intakeSubmissionId:TEST_INTAKE,environment:'DEV'}),true);
+  await run(directory);
+ }finally{await fs.rm(directory,{recursive:true,force:true});}
+}
+const row=(submissionId,token)=>[submissionId,'respondent-test','2026-12-01 00:00:00',token];
+test('a real DEV-issued token resolves uniquely to intake ID, but never approves payment',async()=>{
+ await withStore(async directory=>{
+  const f=sheetsFixture({payments:[row('payment-valid',VALID_TOKEN)]});
+  const result=await audit({sheets:f.sheets,directory});
+  assert.deepEqual(result,[{paymentSubmissionId:'payment-valid',status:'INTAKE_REFERENCE_FOUND',reason:'VERIFIED_DEV_LINK',intakeSubmissionId:TEST_INTAKE,paymentEligible:false,writes:0}]);
+  assert.equal(f.requests.length,2);
+  assert.ok(f.requests.every(x=>x.range.includes('!A1:')));
+ });
+});
+test('a missing token and a fabricated token are rejected',async()=>{
+ await withStore(async directory=>{
+  const f=sheetsFixture({payments:[row('payment-no-token',undefined),row('payment-fake','DEV-FAKE-TOKEN-PERSISTENCE-CHECK-20261201')]});
+  const result=await audit({sheets:f.sheets,directory});
+  assert.deepEqual(result.map(x=>x.reason),['TOKEN_MISSING','TOKEN_UNVERIFIED']);
+  assert.ok(result.every(x=>x.status==='NEEDS_REVIEW'&&x.paymentEligible===false&&x.writes===0));
+ });
+});
+test('a replayed real token across two payments fails closed',async()=>{
+ await withStore(async directory=>{
+  const f=sheetsFixture({payments:[row('payment-1',VALID_TOKEN),row('payment-2',VALID_TOKEN)]});
+  const result=await audit({sheets:f.sheets,directory});
+  assert.deepEqual(result.map(x=>x.reason),['TOKEN_REUSED_ACROSS_PAYMENTS','TOKEN_REUSED_ACROSS_PAYMENTS']);
+  assert.ok(result.every(x=>x.status==='NEEDS_REVIEW'));
+ });
+});
+test('duplicate Tally submission IDs fail closed',async()=>{
+ await withStore(async directory=>{
+  const f=sheetsFixture({payments:[row('payment-dup',VALID_TOKEN),row('payment-dup','other-token-valid-123456789')]});
+  const result=await audit({sheets:f.sheets,directory});
+  assert.deepEqual(result.map(x=>x.reason),['PAYMENT_SUBMISSION_DUPLICATE','PAYMENT_SUBMISSION_DUPLICATE']);
+ });
+});
+test('missing or duplicated source intake submission fails closed',async()=>{
+ await withStore(async directory=>{
+  for(const intakes of [[['Submission ID']],[['Submission ID'],[TEST_INTAKE],[TEST_INTAKE]]]){
+   const f=sheetsFixture({payments:[row('payment-1',VALID_TOKEN)],intakes});
+   const result=await audit({sheets:f.sheets,directory});
+   assert.equal(result[0].status,'NEEDS_REVIEW');
+   assert.equal(result[0].reason,'INTAKE_SUBMISSION_UNVERIFIED');
+  }
+ });
+});
+test('a tampered token record fails closed',async()=>{
+ await withStore(async directory=>{
+  const crypto=require('node:crypto');
+  const file=path.join(directory,'token-'+crypto.createHash('sha256').update(VALID_TOKEN).digest('hex')+'.json');
+  const record=JSON.parse(await fs.readFile(file,'utf8'));
+  record.environment='PROD';
+  await fs.writeFile(file,JSON.stringify(record),'utf8');
+  const f=sheetsFixture({payments:[row('payment-1',VALID_TOKEN)]});
+  const result=await audit({sheets:f.sheets,directory});
+  assert.equal(result[0].reason,'TOKEN_UNVERIFIED');
+  assert.equal(result[0].status,'NEEDS_REVIEW');
+ });
+});
+test('DEV payment sheet 403 is identified without an attempted write',async()=>{
+ await withStore(async directory=>{
+  const f=sheetsFixture({denyPayment:true});
+  await assert.rejects(audit({sheets:f.sheets,directory}),/DEV_PAYMENT_SHEET_ACCESS_DENIED HTTP_403/);
+  assert.ok(f.requests.every(x=>x.spreadsheetId===INTAKE_SHEET||x.spreadsheetId===PAYMENT_SHEET));
+ });
+});
+test('unexpected sheet headers prevent linkage',async()=>{
+ await withStore(async directory=>{
+  const f=sheetsFixture({payments:[row('payment-1',VALID_TOKEN)],intakes:[['Wrong header'],[TEST_INTAKE]]});
+  await assert.rejects(audit({sheets:f.sheets,directory}),/DEV_SHEET_HEADER_MISMATCH/);
+ });
+});
