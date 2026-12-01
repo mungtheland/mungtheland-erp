@@ -1,0 +1,58 @@
+'use strict';
+// DEV read-only payment -> intake linkage audit. Never writes Sheets, tokens, payments or passes.
+const fs=require('node:fs/promises');
+const path=require('node:path');
+const {createHash}=require('node:crypto');
+const {google}=require('googleapis');
+const INTAKE_SHEET='1E0HjSRuAkiX1MNJBCllhewOH1kJ8pxHRHbVpccBFHnk';
+const PAYMENT_SHEET='1bnBBzAEOKxk_YnSKKMpCL5iBYLT9-I8Op51N8W37Z2k';
+const TOKEN=/^[A-Za-z0-9_-]{22,128}$/;
+const ID=/^[A-Za-z0-9._:-]{1,160}$/;
+const hash=s=>createHash('sha256').update(s).digest('hex');
+async function audit({sheets,directory}){
+ if(!directory||!path.isAbsolute(directory))throw Error('PRIVATE_DEV_DIRECTORY_REQUIRED');
+ const [payment,intake]=await Promise.all([
+  sheets.spreadsheets.values.get({spreadsheetId:PAYMENT_SHEET,range:"'DEV_결제서_응답'!A1:D1000"}),
+  sheets.spreadsheets.values.get({spreadsheetId:INTAKE_SHEET,range:"'시트1'!A1:A1000"})
+ ]);
+ const p=payment.data.values||[],i=intake.data.values||[];
+ if(p[0]?.[0]!=='Submission ID'||p[0]?.[3]!=='intakeLinkToken'||i[0]?.[0]!=='Submission ID')
+  throw Error('DEV_SHEET_HEADER_MISMATCH');
+ const intakeCounts=new Map();
+ for(const row of i.slice(1))if(ID.test(row[0]||''))intakeCounts.set(row[0],(intakeCounts.get(row[0])||0)+1);
+ const results=[];
+ for(const row of p.slice(1)){
+  const submissionId=row[0];
+  if(!ID.test(submissionId||''))continue;
+  const token=row[3];
+  let status='NEEDS_REVIEW',reason='TOKEN_MISSING',intakeSubmissionId=null;
+  if(token){
+   reason='TOKEN_UNVERIFIED';
+   if(TOKEN.test(token)){
+    try{
+     const record=JSON.parse(await fs.readFile(path.join(directory,'token-'+hash(token)+'.json'),'utf8'));
+     if(record.tokenHash===hash(token)&&record.environment==='DEV'&&record.revoked===false&&record.version===1&&ID.test(record.intakeSubmissionId||'')){
+      const reservation=JSON.parse(await fs.readFile(path.join(directory,'intake-'+hash(record.intakeSubmissionId)+'.json'),'utf8'));
+      if(reservation.tokenHash===hash(token)&&reservation.intakeSubmissionId===record.intakeSubmissionId&&reservation.environment==='DEV'&&reservation.version===1){
+       if(intakeCounts.get(record.intakeSubmissionId)===1){
+        status='INTAKE_REFERENCE_FOUND';reason='VERIFIED_DEV_LINK';intakeSubmissionId=record.intakeSubmissionId;
+       }else reason='INTAKE_SUBMISSION_UNVERIFIED';
+      }
+     }
+    }catch(_){reason='TOKEN_UNVERIFIED';}
+   }
+  }
+  results.push({paymentSubmissionId:submissionId,status,reason,intakeSubmissionId,paymentEligible:false,writes:0});
+ }
+ return results;
+}
+async function main(){
+ const directory=process.env.MD_DEV_INTAKE_LINK_DIRECTORY;
+ const auth=new google.auth.GoogleAuth({scopes:['https://www.googleapis.com/auth/spreadsheets.readonly']});
+ const sheets=google.sheets({version:'v4',auth});
+ const results=await audit({sheets,directory});
+ for(const r of results)process.stdout.write(JSON.stringify(r)+'\n');
+ process.stdout.write('DEV_PAYMENT_LINK_AUDIT_COMPLETE '+results.length+' responses; no writes\n');
+}
+if(require.main===module)main().catch(error=>{process.stderr.write('DEV_PAYMENT_LINK_AUDIT_FAILED '+String(error.message).replace(/[\r\n]/g,' ')+'\n');process.exitCode=1;});
+module.exports={audit};
