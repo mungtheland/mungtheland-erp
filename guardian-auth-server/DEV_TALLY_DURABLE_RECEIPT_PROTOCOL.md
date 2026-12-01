@@ -75,3 +75,30 @@ npm.cmd test
 ```
 
 예상 전체: 기존 855개 + 신규 16개 = **871개**. 기존 노트북 DEV 서버는 그대로 유지.
+
+
+## DEV Tally canonical receipt GCS 어댑터 추가 (합성 테스트 전용)
+
+- 추가 파일: dev-tally-gcs-receipt-store.js 및 dev-tally-gcs-receipt-store.test.js. 기존 local-server.js, 실제 Tally 웹훅, 실제 Google Cloud 버킷 또는 Firestore에는 연결하지 않음.
+- 팩토리 createDevTallyGcsReceiptStore({bucket,expectedBucketName,expectedProjectNumber})는 외부에서 명시적으로 주입한 DEV 전용 GCS bucket 핸들에만 createOnce와 verifyStored 메서드를 제공함. 버킷을 생성하거나 잠그거나 사용자 입력을 인증하지 않음.
+- 분리된 버킷 이름: mungtheland-dev-tally-receipts-*; 원본 경로 접두사: dev/tally-canonical-receipts-v1/. 계약서 원본 경로 dev/signed-contract-v1과 분리함. object key는 form/event/submission ID를 도메인 분리 SHA-256으로 해시해 구성하고 원본 제출 ID를 경로에 직접 넣지 않음. 해시도 접근 제어를 대체하지 않음.
+- 저장 대상은 파싱된 JSON을 JSON.stringify로 직렬화한 **canonical webhook event**이고, 보호자에게 표시된 계약서 전문이나 서명 이미지 원본이 아님.
+- 저장 전: DEV 내부 Form ID F1Q94W, 유효 이벤트/제출 ID, FORM_RESPONSE 이벤트, canonical 본문 바이트, SHA-256, 최대 256 KiB를 상호 대조. 이 검사만으로 웹훅 HMAC 서명이 인증되지 않으므로 상위 dev-tally-durable-receipt-plan의 서명 검증을 선행할 것.
+- 저장: GCS ifGenerationMatch:0 create-once, resumable:false, validation:crc32c, 캐시 비활성화. 412 중복 객체도 독립 조회로 원본 해시를 확인하기 전에는 성공으로 승인하지 않음. 기타 저장 오류는 UNKNOWN,writes:null로 보고하여 별도 읽기 복구를 요청.
+- 조회: bucket 보안 정책 재확인, 객체 generation 조회, 해당 generation을 명시한 immutable read, 바이트 수 및 SHA-256 검증. 반환값에 원본 응답 내용, 서명 이미지, 보호자 이름, 비밀키를 포함하지 않음.
+- 버킷 정책 검사: 이름, Google Cloud 프로젝트 번호, uniform bucket-level access, public access prevention, 잠긴 retention 정책과 **기술적 최소 30일**을 점검. 이는 보관기간의 법적 적합성 판단이 아니며 실제 2년 계약서 보존 규정이나 계약 종료일 기준 계산을 대신하지 않음. Bucket Lock은 비가역적일 수 있어 승인 없이 잠그지 말 것.
+- verifyStored는 원본 바이트 무결성만 확인한다. GCS IAM 구성 전체, 실제 제출 당시 Tally 약관, 서명 진정성, 법적 동의 효력을 검증하지 않음.
+- 신규 합성 테스트 16개: 메모리 GCS 버킷 50건 동시 중복 저장, 잠금/접근 정책 위반, 불확실한 업로드, 저장 내용 조작, 다른 Form ID 혼입, 원본 해시 확인, 기존 합성 replay ledger와의 통합 검증.
+- 실제 DEV GCS 생성, 정책 잠금, 비밀키 설정, 웹훅 배포, 고객정보 보존, 결제·이용권 발급은 미실행.
+
+### Windows 독립 테스트
+
+1. cd "$HOME\mungtheland-contract-check"
+2. git status --short
+3. git fetch origin feature/dev-contract-archive-design
+4. git switch --detach origin/feature/dev-contract-archive-design
+5. cd .\guardian-auth-server
+6. node --test .\dev-tally-gcs-receipt-store.test.js
+7. npm.cmd test
+
+예상: 기존 871개 + 신규 16개 = 887개. 기존 노트북 DEV 서버는 그대로 유지.
