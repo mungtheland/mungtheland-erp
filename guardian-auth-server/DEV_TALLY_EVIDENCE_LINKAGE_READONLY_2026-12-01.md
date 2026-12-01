@@ -349,3 +349,46 @@ try {
   Remove-Item Env:MD_DEV_TALLY_API_KEY -ErrorAction SilentlyContinue
 }
 ```
+
+
+## 2026-12-01 실제 서명 해시 중복 패턴 확정 및 REST↔Sheets 제출 ID 대조 준비
+
+실제 사용자 PC 결과: `DEV_SIGNATURE_IMAGE_BYTES_OBSERVED_ONLY`, 총 12건 PNG 매직 바이트 확인, 고유 해시 10개, `duplicateImageGroupCount:1`, `duplicateImageExtraFileCount:2`, `duplicateImageGroupSizes:{"3":1}`. 즉 **서명 이미지 하나가 3회 동일한 바이트로 나타나고 다른 9개는 각 1회**. 누가/왜 중복 사용했는지는 이 숫자로 확인할 수 없으며 수기 테스트 중 재사용된 것일 수 있음. 실계약 승인 금지.
+
+새 DEV 로컬 도구:
+- `dev-tally-rest-sheets-id-join-readonly.js`: 개발 Google Sheets `시트1!A2:A13`에 있는 **Submission ID 12개만** 사용자가 PC 클립보드로 복사해 준 데이터를 받아 Tally API의 2026-11-29 완료된 개발용 12건 제출 ID와 집합 일치를 메모리에서 대조. ID와 이름/서명 링크/서명 이미지/원본 응답은 미출력.
+- `dev-tally-rest-sheets-id-join-readonly-check.js`: 클립보드 문자열을 표준입력으로만 받아 **API GET /forms/OQGrdk/submissions 1회** 호출. 파일 생성/수정 없음.
+- `dev-tally-rest-sheets-id-join-readonly.test.js`: 집합 일치, 중복, 날짜 변경, 타 폼/헤더 포함, 네트워크/인증 오류 신규 합성 테스트 **10개**, 별도 V8 검사 10 PASS. Windows 전체 테스트는 사용자 확인 필요.
+- 클립보드로 복사한 시트 ID는 독립된 authenticated Sheets API 데이터가 아니므로 `sheetSourceAuthenticated:false` 유지. **ID 집합 일치만으로 계약·서명 무결성·당시 계약 원문 검증되었다고 간주하지 않음.**
+
+### 사용자 PC 실행
+
+먼저 아래 명령 전체를 ChatGPT에서 복사해 PowerShell에 실행. Tally 키 프롬프트에서 키 숨김 입력. `복사한 후 Enter` 메시지가 나오면 브라우저의 개발 Google Sheets `https://docs.google.com/spreadsheets/d/1E0HjSRuAkiX1MNJBCllhewOH1kJ8pxHRHbVpccBFHnk/`에서 시트1의 `A2:A13` 선택해 **12칸만 Ctrl+C**, PowerShell로 돌아가 Enter. A1 헤더/옆 열 제외. 끝나면 클립보드 지움.
+
+```powershell
+cd "$HOME\mungtheland-contract-check"
+$changes = git status --porcelain
+if ($changes) { throw "Git 변경 파일이 있어 중단합니다." }
+git fetch origin feature/dev-contract-archive-design
+git switch --detach origin/feature/dev-contract-archive-design
+cd .\guardian-auth-server
+npm.cmd test
+
+$secure = Read-Host "Tally API Key" -AsSecureString
+$p = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
+try {
+  $env:MD_DEV_TALLY_API_KEY = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($p)
+  Read-Host "개발용 Google Sheets 시트1의 A2:A13만 복사한 후 Enter"
+  Get-Clipboard -Raw | node .\dev-tally-rest-sheets-id-join-readonly-check.js
+} finally {
+  [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($p)
+  Remove-Item Env:MD_DEV_TALLY_API_KEY -ErrorAction SilentlyContinue
+  Set-Clipboard -Value ''
+}
+```
+
+정상일 때 `DEV_SHEET_REST_ID_SETS_MATCH_UNAUTHENTICATED_SHEET_COPY`, `matchedIdCount:12`, `submittedIdSetsEqual:true`이나 `sheetSourceAuthenticated:false`, `contractSignedVerified:false` 유지.
+
+사용자 PC에서 마지막 확정 전체 1021 PASS 이후 신규 테스트 20+10+6+3+10 = **예상 1070개**, 1070 PASS 확정 전 전체 실행 필요.
+
+초기 신규비용 0원, 운영용 `PRzER1` 및 DEV 양식/Sheets 원본/ERP 불변.
