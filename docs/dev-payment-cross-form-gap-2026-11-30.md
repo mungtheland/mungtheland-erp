@@ -117,3 +117,35 @@ node .\dev-payment-link-audit.js
 ```
 
 확인 값은 `reasonCounts` 총 4건(기존 1/2/1 동일 기대)과 `tokenFailureDiagnosticCounts`의 2건 세부 분류. 변경된 기존 판정·계약·승인/발급 없음. 운영용 Tally `PRzER1` 및 운영 ERP 접근/수정 없음.
+
+## 2026-12-01 TOKEN_FILE_MISSING 2건 실측 및 공동사업자 화면 반영
+
+사용자의 Windows PowerShell DEV 테스트: 총 **31 PASS / 0 FAIL**. 연결된 Google Sheets와 기존 서버 토큰 보관소에 대한 실제 재감사:
+
+- `responseCount:4`, `VERIFIED_DEV_LINK:1`, `TOKEN_UNVERIFIED:2`, `TOKEN_MISSING:1`.
+- `tokenFailureDiagnosticCounts.TOKEN_FILE_MISSING:2`; 그 외 진단코드 0. 검사 중 자동복구/재발급/결제/발급/시트 변경은 **0건**.
+- `TOKEN_FILE_MISSING`은 **현재 설정된 DEV 보관 폴더에 해당 토큰의 해시 파일이 없다는 뜻**. 최초 발급되지 않았음, 영구 삭제됐음, 다른 서버/보관 위치에 없음을 입증하지 않는다. 누락 파일을 이름·전화번호로 역매핑하거나 새 JSON으로 재생성하지 않는다.
+- 토큰이 없는 이전 제출 1건도 직원 검토 유지. `VERIFIED_DEV_LINK` 1건은 입소 ID 참조 확인에 한정되며 계약·입금·이용권을 승인하지 않는다.
+
+### 공동사업자 DEV 화면의 원인 표시 개선
+
+- `guardian-auth-server/dev-payment-review-list.js`에 `linkDiagnostic` 추가. `TOKEN_UNVERIFIED` 및 `INTAKE_SUBMISSION_UNVERIFIED` 상태에서만 **고정 enum 코드**를 허용한다. 승인 상태, 제출 ID·토큰, 기존 `reason`은 변경하지 않는다.
+- `guardian-auth-server/dev-payment-review.html`은 고정 진단명을 한국어로 표시. `TOKEN_FILE_MISSING` → '서버 발급 토큰 보관 파일 없음 · 자동복구 금지'. 읽기·검토 전용으로 자동 재연결·승인·발급 버튼을 만들지 않는다.
+- `dev-payment-review-list.test.js` 4개 테스트 추가: 누락 토큰 고정 사유, 임의 문자열 비노출, 성공 연결 행의 가짜 진단 무시, HTML 표시 문구.
+- 수정된 JS와 HTML 스크립트 **구문 PASS**. V8 모의 개발 검토 시뮬레이션에서 누락 코드 표시 및 비신뢰 문자열 무시 **2케이스 PASS**. 정확한 최종 15개 검토 화면 단위 테스트는 사용자의 Windows 실행 확인 전.
+
+다음 로컬 무쓰기 검증:
+
+```powershell
+cd "$HOME\mungtheland-contract-check"
+if (git status --porcelain) { throw 'Git 변경 파일이 있어 중단합니다.' }
+git fetch origin feature/dev-contract-archive-design
+git switch --detach origin/feature/dev-contract-archive-design
+cd .\guardian-auth-server
+node --test .\dev-payment-review-list.test.js .\dev-payment-link-audit.test.js
+if ($LASTEXITCODE -ne 0) { throw '검토 화면/연결 진단 테스트 실패' }
+```
+
+이 명령은 합성 검토 15건 + 연결 감사 18건 = **총 33개 단위 테스트**를 실행하며, 실제 Tally/Sheets/토큰 보관소를 수정하지 않는다. 화면은 기존 DEV 웹 서버를 최신 브랜치 코드로 재시작한 뒤에만 변경된다.
+
+후속 실운영 진입 조건: 2026-12-07 이후 새 입소 신청에 대해 서버 토큰 발급/보관 확인 → 새 결제서에서 토큰 1:1 연결 확인 → 실제 계약 원문·서명·출처 및 독립 입금 증빙 확보 → 권한·원자성 검증. 과거 4건의 미검증 계약과 결제는 자동 승격 금지.
