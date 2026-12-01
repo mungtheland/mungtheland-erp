@@ -51,13 +51,37 @@ function collectVisibleHtml(html){
   .replace(/<[^>]*>/g,''))
   .replace(/\s+/g,' ').trim();
 }
+// Some Tally responses represent rich text as safeHTMLSchema:
+ // [[visibleText, [[formatKey,formatValue],...]], ...].
+ // Read tuple[0] ONLY. Never concatenate formatting attributes, URLs or
+ // arbitrary objects into contract text. Keep it memory-only and heuristic.
+function safeHtmlSchemaVisibleText(schema){
+ if(!Array.isArray(schema)||schema.length>3000)return null;
+ const pieces=[];let chars=0;
+ for(const part of schema){
+  if(!Array.isArray(part)||typeof part[0]!=='string'||
+     part[0].length>100000||part.length<1||part.length>3)
+   return null;
+  chars+=part[0].length;
+  if(chars>500000)return null;
+  pieces.push(part[0]);
+ }
+ return Object.freeze({
+  text:collectVisibleHtml(pieces.join('')),
+  runCount:schema.length,
+  originalCharacters:chars
+ });
+}
+
 function textCandidates(blocks){
  const seen=new Set(),parts=[];
  const diagnostics={
   textBlockCount:0,textBlockHtmlStringCount:0,
   staticHtmlFieldCount:0,otherTextFieldsCount:0,
   textBlockEmptyHtmlCount:0,totalStaticHtmlChars:0,
-  staticHtmlNumericEntityCount:0
+  staticHtmlNumericEntityCount:0,
+  safeHtmlSchemaBlockCount:0,safeHtmlSchemaRunCount:0,
+  safeHtmlSchemaTextCharacters:0,safeHtmlSchemaInvalidCount:0
  };
  // Only known, non-answer presentation block fields.
  const candidateTypes=new Set(['TEXT','FORM_TITLE','TITLE','LABEL',
@@ -67,6 +91,16 @@ function textCandidates(blocks){
   if(block.type==='TEXT')diagnostics.textBlockCount++;
   const payload=block.payload;
   if(!payload||typeof payload!=='object'||Array.isArray(payload))continue;
+  if(Object.prototype.hasOwnProperty.call(payload,'safeHTMLSchema')){
+   const safe=safeHtmlSchemaVisibleText(payload.safeHTMLSchema);
+   if(!safe)diagnostics.safeHtmlSchemaInvalidCount++;
+   else{
+    diagnostics.safeHtmlSchemaBlockCount++;
+    diagnostics.safeHtmlSchemaRunCount+=safe.runCount;
+    diagnostics.safeHtmlSchemaTextCharacters+=safe.originalCharacters;
+    parts.push(safe.text);
+   }
+  }
   for(const field of ['html','text','title']){
    const value=payload[field];
    if(typeof value!=='string'||value.length>100000)continue;
