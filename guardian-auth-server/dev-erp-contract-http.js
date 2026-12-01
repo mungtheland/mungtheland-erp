@@ -8,6 +8,18 @@ const REASONS=new Set([
  'DEV_ERP_CONTRACT_SOURCES_UNTRUSTED','DEV_ERP_CONTRACT_TRUSTED_READ_UNAVAILABLE',
  'DEV_ERP_AND_CONTRACT_VERIFICATION_PENDING'
 ]);
+const ERP_REASONS=new Set([
+ 'DEV_ERP_MAPPING_ROW_ABSENT','DEV_ERP_MAPPING_REQUIRES_REVIEW',
+ 'DEV_ERP_MAPPING_DUPLICATE','DEV_ERP_MAPPING_READ_UNAVAILABLE',
+ 'DEV_ERP_MAPPING_SCHEMA_INVALID','DEV_ERP_MAPPING_STATUS_UNVERIFIED',
+ 'DEV_ERP_MAPPING_INCOMPLETE','TRUSTED_ERP_APPROVAL_AND_CONTRACT_REQUIRED'
+]);
+const CONTRACT_REASONS=new Set([
+ 'DEV_CONTRACT_SOURCE_ROW_ABSENT','DEV_CONTRACT_SOURCE_DUPLICATE',
+ 'DEV_CONTRACT_SOURCE_READ_UNAVAILABLE','DEV_CONTRACT_SOURCE_SCHEMA_INVALID',
+ 'DEV_CONTRACT_CONSENT_SELECTIONS_MISSING','DEV_CONTRACT_SIGNATURE_REFERENCE_MISSING',
+ 'DEV_CONTRACT_SIGNER_MISMATCH','DEV_CONTRACT_ORIGINAL_AND_VERSION_UNVERIFIED'
+]);
 function createDevErpContractHttpHandler({service,authenticatePartnerPayment,partnerSubjectIds,port=8787}={}){
  if(typeof service?.inspect!=='function'||typeof authenticatePartnerPayment!=='function'||
   !Array.isArray(partnerSubjectIds)||partnerSubjectIds.length!==2||
@@ -60,8 +72,8 @@ function createDevErpContractHttpHandler({service,authenticatePartnerPayment,par
    status:'NEEDS_REVIEW',reason:result.reason,readOnly:true,writes:0,
    paymentEligible:false,passIssuable:false,
    erpApproved:false,contractSignedVerified:false,
-   erpMappingReason:typeof result.erpMappingReason==='string'?result.erpMappingReason:null,
-   contractSourceReason:typeof result.contractSourceReason==='string'?result.contractSourceReason:null,
+   erpMappingReason:ERP_REASONS.has(result.erpMappingReason)?result.erpMappingReason:null,
+   contractSourceReason:CONTRACT_REASONS.has(result.contractSourceReason)?result.contractSourceReason:null,
    sourceRequiredConsentsPresent:
     Number.isInteger(result.sourceRequiredConsentsPresent)&&
     result.sourceRequiredConsentsPresent>=0&&result.sourceRequiredConsentsPresent<=5?
