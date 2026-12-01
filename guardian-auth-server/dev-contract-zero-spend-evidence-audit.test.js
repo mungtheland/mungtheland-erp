@@ -134,7 +134,12 @@ test('SHA-256 is an observation-note digest only, and changes with reference art
  assert.notEqual(r.observedReferenceArticlesSha256,x.observedReferenceArticlesSha256);
 });
 test('CRLF vs LF does not change the checked-in observation article digest',()=>{
- const a=audit(baseline()),b=audit({observationMarkdown:doc.replace(/\n/g,'\r\n')});
+ // Git on Windows may have already checked out this Markdown as CRLF.
+ // Normalize once before generating two equivalent newline variants.
+ const lf=doc.replace(/\r\n/g,'\n');
+ const crlf=lf.replace(/\n/g,'\r\n');
+ const a=audit({observationMarkdown:lf});
+ const b=audit({observationMarkdown:crlf});
  safe(a);safe(b);
  assert.equal(a.observedReferenceArticlesSha256,b.observedReferenceArticlesSha256);
 });
