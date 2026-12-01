@@ -94,7 +94,10 @@
         const id='DEV-SMOKE-'+crypto.randomUUID();
         const rejected=await post('/dev/intake-links/issue',{intakeSubmissionId:id});
         if(rejected.http===201||rejected.data.reason!=='INTAKE_SUBMISSION_UNVERIFIED'||
-           rejected.data.paymentEligible!==false)throw Error('UNKNOWN_INTAKE_NOT_BLOCKED');
+           rejected.data.paymentEligible!==false){
+          const reason=['INTAKE_SUBMISSION_UNVERIFIED','TOKEN_ISSUANCE_UNAVAILABLE','CO_OWNER_PERMISSION_REQUIRED','DEV_LINK_UNAVAILABLE','TOKEN_PERSISTENCE_UNCONFIRMED','ORIGIN_NOT_ALLOWED','NOT_FOUND'].includes(rejected.data.reason||rejected.data.status)?(rejected.data.reason||rejected.data.status):'UNKNOWN';
+          throw Error('UNKNOWN_INTAKE_NOT_BLOCKED_HTTP_'+rejected.http+'_'+reason);
+        }
         const invalid=await post('/dev/intake-links/inspect',{token:'abcdefghijklmnopqrstuvwxyz0123456789'},'invalid-test-token');
         if(invalid.http===200)throw Error('INVALID_AUTH_CHECK_FAILED');
         report('PASS: 미존재 입소 신청 ID 차단 및 무효 인증 차단. 토큰 발급·결제·이용권 발급 없음.');
