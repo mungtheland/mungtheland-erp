@@ -506,3 +506,44 @@ try {
 ```
 
 본 단계는 비용 0원, 실제 Tally·Sheets 수정 0건, 운영용 `PRzER1` 무접촉, 실계약 승인·결제·발급 차단 유지.
+
+## 2026-12-01 실제 제출/계약 기록 시각 실증과 텍스트 분석 코드 교정
+
+실제 사용자 PC 로컬 진단 결과:
+
+- `DEV_VERSION_TIME_COMPARISON_ONLY`: `completedDevSubmissionCount:12`, `beforeVersionMinute:0`, `withinVersionMinute:0`, `afterVersionMinute:12`. 11월 29일 14:02 KST로 가정한 버전 시간보다 12건 전부 나중에 제출. 버전 화면의 타임존과 **실제 Publish 시점**은 미인증.
+- `DEV_CURRENT_FORM_BLOCKS_DIGEST_ONLY`: 현재 DEV `OQGrdk` GET의 블록 수 **150개**. `currentFormUpdatedAt:2026-11-29T05:02:26.000Z` = **2026-11-29 14:02:26 KST**. 사용자 화면의 11월29일 오후 2:02 버전 시간과 분 단위 일치. 이 `updatedAt`은 현재 양식 메타데이터로, Publish 시각 또는 submitted terms 증거가 아님.
+- 현재 블록 SHA-256 `18e124a7d0a5ad225da9d862320b3cc9b7ce13ee7daa021d08b11c61e69e19b3`; **폼 블록 전체의 해시**이며 전자서명 또는 계약서 전문만의 해시가 아님.
+- 당시 분석 코드의 `possibleClauseNumbers:[]`, `currentVersionTextHints:[]`, `expectedEffectiveDateMentionedInText:false`가 나왔지만, 사용자가 Tally 버전 화면에서 명백히 제1~8조/버전1.0/시행일2026.12.07을 확인했으므로 **양식에 본문이 없다는 결론 금지**. 진단 코드가 HTML 분리 태그와 문자참조를 놓쳤을 가능성.
+
+### 수정 사항
+
+- 공식 Tally 블록 스키마 문서 https://developers.tally.so/blocks-reference/text 확인: `TEXT` 블록의 `payload.html`에 리치 텍스트 제공.
+- `dev-tally-current-terms-block-digest.js`를 보강해 인라인 `<span>`/`<strong>`로 `제1조`·버전 표기가 분리되더라도 문자 단위로 이어서 인식; 문단·줄바꿈만 구분. 한국어 숫자/문자 HTML entities (`&#...;`, `&#x...;`)를 디코딩. 계약 동의 문구의 `제1조부터 제8조까지`가 실제 조항 8개를 의미한다고 자동 추정하지 않음.
+- `textBlockCount`, `textBlockHtmlStringCount`, `staticHtmlFieldCount`, `totalStaticHtmlChars`, `staticHtmlNumericEntityCount` 등 원문/이름/서명 URL 없이 **비식별 구조 집계만 추가**. 여전히 모든 텍스트 표지는 `textMarkersAreHeuristicOnly:true`이고, 원문/HTML 미출력.
+- 신규 회귀 테스트 **5개 추가**, 기존 12개와 함께 총 **17/17 합성 테스트 PASS** 별도 V8 확인. Windows PC 전체 테스트 미확인.
+- 기존 예상 전체 1101개 + 신규 5개 = **예상 1106개**. 이전 사용자 PC 확정 전체 실행은 1021 PASS. 테스트 추정 수치와 합성 점검은 전체 PC 성공의 대체가 아님.
+
+사용자 PC 최신 코드 재확인:
+
+```powershell
+cd "$HOME\mungtheland-contract-check"
+$changes = git status --porcelain
+if ($changes) { throw "Git 변경 파일이 있어 중단합니다." }
+git fetch origin feature/dev-contract-archive-design
+git switch --detach origin/feature/dev-contract-archive-design
+cd .\guardian-auth-server
+node --test .\dev-tally-current-terms-block-digest.test.js
+if ($LASTEXITCODE -ne 0) { throw "단위 테스트 실패" }
+$secure = Read-Host 'Tally API Key' -AsSecureString
+$p = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
+try {
+  $env:MD_DEV_TALLY_API_KEY = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($p)
+  node .\dev-tally-current-terms-block-digest-check.js
+} finally {
+  [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($p)
+  Remove-Item Env:MD_DEV_TALLY_API_KEY -ErrorAction SilentlyContinue
+}
+```
+
+실제 결과에서 `TEXT` 블록 개수/HTML 문자열 개수와 조항/버전 힌트를 비교. 힌트가 계속 비면, 저장소의 raw HTML을 채팅/GitHub로 덤프하지 말고 공개 API의 키/종류/길이만 로컬 검사하여 필요한 구조 판별 수정. **향후 서명시점 계약 원문·게시 사실·HMAC 이벤트를 검증하기 전 ERP 승인/결제/발급/배포 차단 유지.** 운영용 Tally `PRzER1` 무수정, 비용 0원.
