@@ -60,6 +60,7 @@ function createDevContractArchivePreflight({submissionReader,approvedTermsReader
   if(evidence.projectId!==PROJECT||evidence.environment!=='DEV'||
     evidence.intakeSubmissionId!==intakeSubmissionId||
     evidence.sourceFormSlug!==SOURCE_SLUG||
+    !ID.test(evidence.formRevisionId||'')||
     evidence.captureSource!=='VERIFIED_PROVIDER_INGESTION'||
     evidence.sourceRecordAuthenticated!==true||
     evidence.sourceRecordImmutable!==true||
@@ -67,6 +68,7 @@ function createDevContractArchivePreflight({submissionReader,approvedTermsReader
     !SHA.test(evidence.displayedTermsSha256||'')||
     !SHA.test(evidence.originalPackageSha256||'')||
     !SHA.test(evidence.signatureSha256||'')||
+    !SHA.test(evidence.signerDeclarationSha256||'')||
     !validConsentHashes(evidence.consentPromptHashes))
    return result('DEV_ARCHIVE_PROVIDER_PROVENANCE_UNVERIFIED');
 
@@ -86,7 +88,9 @@ function createDevContractArchivePreflight({submissionReader,approvedTermsReader
     readSubmissionTerms:async()=>evidence
    }
   });
-  const terms=await termsRegistry.inspectSubmission(intakeSubmissionId);
+  let terms;
+  try{terms=await termsRegistry.inspectSubmission(intakeSubmissionId);}
+  catch(_){return result('DEV_ARCHIVE_TERMS_NOT_VERIFIED');}
   if(terms.status!=='NEEDS_REVIEW'||terms.reason!=='DEV_TERMS_PIN_MATCH_ONLY'||
      terms.readOnly!==true||terms.writes!==0||
      terms.termsVersionPinned!==true||terms.termsDigestMatches!==true||
@@ -113,6 +117,7 @@ function createDevContractArchivePreflight({submissionReader,approvedTermsReader
      pkg.projectId!==PROJECT||pkg.environment!=='DEV'||
      pkg.intakeSubmissionId!==intakeSubmissionId||
      pkg.sourceFormSlug!==SOURCE_SLUG||
+     pkg.formRevisionId!==evidence.formRevisionId||
      pkg.submittedAt!==evidence.submittedAt||
      pkg.displayedVersion!==evidence.displayedVersion||
      typeof pkg.exactDisplayedTerms!=='string'||
@@ -120,6 +125,12 @@ function createDevContractArchivePreflight({submissionReader,approvedTermsReader
      !matches(evidence.displayedTermsSha256,
        sha(Buffer.from(pkg.exactDisplayedTerms,'utf8'))))
    return result('DEV_ARCHIVE_PACKAGE_TERMS_MISMATCH');
+  if(typeof pkg.signerDeclaredName!=='string'||
+     pkg.signerDeclaredName.trim().length===0||
+     pkg.signerDeclaredName.length>120||
+     !matches(evidence.signerDeclarationSha256,
+       sha(Buffer.from(pkg.signerDeclaredName,'utf8'))))
+   return result('DEV_ARCHIVE_SIGNER_DECLARATION_MISMATCH');
   if(!Array.isArray(pkg.consents)||pkg.consents.length!==CONSENTS.length||
      !pkg.consents.every((x,i)=>
        x&&x.key===CONSENTS[i]&&x.selected===true&&
