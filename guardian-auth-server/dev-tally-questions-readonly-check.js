@@ -4,6 +4,8 @@
 const https=require('node:https');
 const {PATH,FORM_ID,inspectDevQuestionsWithGet}=
  require('./dev-tally-questions-readonly');
+const {assessDevCurrentQuestionPins}=
+ require('./dev-tally-current-question-pins');
 async function fixedGet({method,hostname,path,headers}){
  if(method!=='GET'||hostname!=='api.tally.so'||path!==PATH)
   throw Error('DEV_QUESTIONS_FIXED_GET_REQUIRED');
@@ -43,9 +45,17 @@ async function main(){
     result.writes!==0||result.deploymentAllowed!==false||
     result.paymentEligible!==false||result.passIssuable!==false)
   throw Error('DEV_QUESTIONS_UNSAFE_RESULT');
+ // A current-form schema check only: never approves a past signed contract.
+ const pins=assessDevCurrentQuestionPins(result);
+ if(pins.readOnly!==true||pins.writes!==0||
+    pins.webhookFieldsMapped!==false||
+    pins.contractSignedVerified!==false||pins.passIssuable!==false)
+  throw Error('DEV_QUESTIONS_PIN_RESULT_UNSAFE');
  process.stdout.write(JSON.stringify(result)+'\n');
+ process.stdout.write(JSON.stringify(pins)+'\n');
  process.stdout.write('DEV_QUESTIONS_HTTP_DIAGNOSTIC_COMPLETE; no writes; no key printed\n');
- if(!result.questionCatalogObserved)process.exitCode=2;
+ if(!result.questionCatalogObserved||!pins.currentQuestionPinsMatch)
+  process.exitCode=2;
 }
 if(require.main===module)main().catch(()=>{
  process.stderr.write('DEV_QUESTIONS_GET_FAILED; no writes\n');
