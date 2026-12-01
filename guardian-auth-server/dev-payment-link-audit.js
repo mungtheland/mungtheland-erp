@@ -11,9 +11,17 @@ const ID=/^[A-Za-z0-9._:-]{1,160}$/;
 const hash=s=>createHash('sha256').update(s).digest('hex');
 async function audit({sheets,directory}){
  if(!directory||!path.isAbsolute(directory))throw Error('PRIVATE_DEV_DIRECTORY_REQUIRED');
+ async function readDevSheet(label,spreadsheetId,range){
+  try{return await sheets.spreadsheets.values.get({spreadsheetId,range});}
+  catch(error){
+   const code=Number(error?.code||error?.response?.status);
+   const reason=code===403?'ACCESS_DENIED':code===404?'NOT_FOUND':code===401?'UNAUTHORIZED':code===429?'RATE_LIMIT':'READ_FAILED';
+   throw Error('DEV_'+label+'_SHEET_'+reason+(code?' HTTP_'+code:''));
+  }
+ }
  const [payment,intake]=await Promise.all([
-  sheets.spreadsheets.values.get({spreadsheetId:PAYMENT_SHEET,range:"'DEV_결제서_응답'!A1:D1000"}),
-  sheets.spreadsheets.values.get({spreadsheetId:INTAKE_SHEET,range:"'시트1'!A1:A1000"})
+  readDevSheet('PAYMENT',PAYMENT_SHEET,"'DEV_결제서_응답'!A1:D1000"),
+  readDevSheet('INTAKE',INTAKE_SHEET,"'시트1'!A1:A1000")
  ]);
  const p=payment.data.values||[],i=intake.data.values||[];
  if(p[0]?.[0]!=='Submission ID'||p[0]?.[3]!=='intakeLinkToken'||i[0]?.[0]!=='Submission ID')
