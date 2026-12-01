@@ -219,3 +219,65 @@ test('static text with arbitrary private names never appears in diagnostic field
   assert.equal(JSON.stringify(r).includes(privateText),false);
  assert.equal(r.currentFormBlocksDigestObserved,true);
 });
+
+
+test('Tally safeHTMLSchema static TEXT tuples reveal 8 clauses without leaking text',()=>{
+ const f=fixture();
+ f.blocks=Array.from({length:8},(_,i)=>({
+  uuid:'synthetic-schema-text-'+(i+1),type:'TEXT',
+  payload:{safeHTMLSchema:[
+   ['제', [['tag','span']]],
+   [String(i+1),[['tag','strong']]],
+   ['조 PRIVATE-CONTRACT-CONTENT '+(i+1),[['tag','span']]]
+  ]}
+ }));
+ const r=inspect(f);safe(r);
+ assert.equal(r.safeHtmlSchemaBlockCount,8);
+ assert.equal(r.safeHtmlSchemaRunCount,24);
+ assert.deepEqual(r.possibleClauseNumbers,[1,2,3,4,5,6,7,8]);
+ assert.equal(r.currentFormBlocksDigestObserved,true);
+ assert.equal(r.displayedTermsAtSubmissionVerified,false);
+ assert.equal(JSON.stringify(r).includes('PRIVATE-CONTRACT-CONTENT'),false);
+});
+test('safeHTMLSchema repeated mixed spans join version and effective date',()=>{
+ const f=fixture();
+ f.blocks=[{uuid:'synthetic-schema-text-version',type:'TEXT',
+  payload:{safeHTMLSchema:[
+   ['멍더랜드 이용계약서 | '],
+   ['버'],['전'],[' '],['1.0'],
+   [' | 시행일 '],['2026'],['.12'],['.07']
+  ]}}];
+ const r=inspect(f);safe(r);
+ assert.deepEqual(r.currentVersionTextHints,['1.0']);
+ assert.equal(r.expectedEffectiveDateMentionedInText,true);
+ assert.equal(r.safeHtmlSchemaBlockCount,1);
+ assert.equal(r.actualTextOrHtmlOutput,false);
+});
+test('malformed safeHTMLSchema rejects schema extraction but leaves gate closed',()=>{
+ for(const schema of [
+  {text:'PRIVATE-CONTRACT-CONTENT'},
+  [['제1조'],['PRIVATE-INJECT',{},42,66]],
+  [null], [['PRIVATE-SECRET',[]],{value:'PRIVATE_NAME'}],
+  Array(3001).fill(['a'])
+ ]){
+  const f=fixture();
+  f.blocks=[{uuid:'synthetic-schema-text-bad',type:'TEXT',
+   payload:{safeHTMLSchema:schema}}];
+  const r=inspect(f);safe(r);
+  assert.equal(r.safeHtmlSchemaBlockCount,0);
+  assert.equal(r.safeHtmlSchemaInvalidCount,1);
+  assert.deepEqual(r.possibleClauseNumbers,[]);
+  assert.equal(r.contractSignedVerified,false);
+ }
+});
+test('formatting attributes cannot fabricate displayed clauses',()=>{
+ const f=fixture();
+ f.blocks=[{uuid:'synthetic-schema-metadata-only',type:'TEXT',
+  payload:{safeHTMLSchema:[['PRIVATE-NONCONTRACT-TEXT',
+   [['href','https://example.invalid/제1조'],['style','버전 1.0 시행일 2026.12.07']]]]}}];
+ const r=inspect(f);safe(r);
+ assert.deepEqual(r.possibleClauseNumbers,[]);
+ assert.deepEqual(r.currentVersionTextHints,[]);
+ assert.equal(r.expectedEffectiveDateMentionedInText,false);
+ assert.equal(r.safeHtmlSchemaRunCount,1);
+});
