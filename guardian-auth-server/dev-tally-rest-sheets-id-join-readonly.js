@@ -25,7 +25,7 @@ function readClipboardIds(text){
  // Exact Google Sheets single-column copy only. Reject multi-column
  // TSV, quoted CSV, headers, HTML, URLs, tabs, or multiline extras.
  const lines=text.replace(/^\uFEFF/,'').replace(/\r\n/g,'\n')
-  .replace(/\r/g,'\n').replace(/\n$/,'').split('\n');
+  .replace(/\r/g,'\n').replace(/\n+$/,'').split('\n');
  if(lines.length!==EXPECTED_TEST_ROWS||
     lines.some(v=>!ID.test(v))||
     new Set(lines).size!==EXPECTED_TEST_ROWS)return null;
