@@ -39,7 +39,7 @@
  </div></section>
  <section class="panel" id="review-table" hidden aria-label="결제 검토 목록">
   <div class="scroll"><table>
-   <thead><tr><th>결제 ID / 제출일</th><th>보호자 / 반려견</th><th>서비스 / 상품</th><th>연결 상태</th><th>입소 신청 ID / 사유</th></tr></thead>
+   <thead><tr><th>결제 ID / 제출일</th><th>보호자 / 반려견</th><th>서비스 / 상품</th><th>연결 상태</th><th>입소 신청 ID / 사유</th><th>결제 확인 사전검증</th></tr></thead>
    <tbody id="rows"></tbody>
   </table></div>
  </section>
@@ -76,6 +76,40 @@
    pill.textContent=ok?'연결 확인':'검토 필요';
    cell.appendChild(pill);tr.appendChild(cell);
    makeCell(tr,ok?item.intakeSubmissionId:'—',ok?'VERIFIED_DEV_LINK':item.reason);
+   const previewCell=document.createElement('td');
+   const checkButton=document.createElement('button');checkButton.type='button';
+   checkButton.textContent='사전검증';checkButton.setAttribute('aria-label','결제 '+item.paymentSubmissionId+' 사전검증');
+   const previewState=document.createElement('small');previewState.setAttribute('role','status');
+   previewState.textContent='미승인 · 읽기 전용';
+   checkButton.addEventListener('click',async()=>{
+    if(checkButton.disabled||!auth.currentUser)return;
+    checkButton.disabled=true;previewState.textContent='검증 중…';
+    try{
+     const token=await auth.currentUser.getIdToken();
+     const url='/api/dev/payment-confirmation/preview?paymentSubmissionId='+encodeURIComponent(item.paymentSubmissionId);
+     const response=await fetch(url,{method:'GET',headers:{Authorization:'Bearer '+token},cache:'no-store'});
+     const result=await response.json();
+     if(!response.ok||result.readOnly!==true||result.writes!==0||
+        result.paymentEligible!==false||result.passIssuable!==false)throw Error('PREFLIGHT_FAILED');
+     if(result.status==='PLAN_ONLY'&&result.approvalPerformed===false){
+      previewState.textContent='증빙 사전검증 통과 · 결제 미승인';
+     }else if(result.status==='BLOCKED'){
+      const explanations={
+       DEV_INTAKE_LINK_NOT_VERIFIED:'입소 신청 연결 검증 필요',
+       TRUSTED_ERP_EVIDENCE_PORTS_REQUIRED:'ERP 승인·계약·결제증빙 연동 전',
+       TRUSTED_ERP_APPROVAL_REQUIRED:'ERP 입소 승인 확인 필요',
+       SIGNED_CONTRACT_REQUIRED:'계약 서명 검증 필요',
+       INDEPENDENT_SETTLEMENT_VERIFICATION_REQUIRED:'독립 결제 증빙 확인 필요',
+       COMPLETE_PAYMENT_HISTORY_REQUIRED:'결제 이력 확인 필요',
+       PREVIOUS_CONFIRMATION_REQUIRES_RECONCILIATION:'이전 결제 확인 내역 재검토 필요',
+       PAYMENT_SUBMISSION_NOT_UNIQUE:'결제 응답 중복 확인 필요'
+      };
+      previewState.textContent='검토 필요 · '+(explanations[result.reason]||'승인 요건 미충족');
+     }else throw Error('INVALID_PREFLIGHT_RESULT');
+    }catch(_){previewState.textContent='검증 실패 · 인증 또는 개발 서버 확인';}
+    finally{checkButton.disabled=false;}
+   });
+   previewCell.append(checkButton,previewState);tr.appendChild(previewCell);
    tbody.appendChild(tr);
   }
   $('total').textContent=String(data.rows.length);
