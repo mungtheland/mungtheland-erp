@@ -44,7 +44,7 @@ async function main(){
     result.paymentEligible!==false||result.passIssuable!==false)
   throw Error('DEV_QUESTIONS_UNSAFE_RESULT');
  process.stdout.write(JSON.stringify(result)+'\n');
- process.stdout.write('DEV_QUESTIONS_GET_COMPLETE; no writes; no key printed\n');
+ process.stdout.write('DEV_QUESTIONS_HTTP_DIAGNOSTIC_COMPLETE; no writes; no key printed\n');
  if(!result.questionCatalogObserved)process.exitCode=2;
 }
 if(require.main===module)main().catch(()=>{
