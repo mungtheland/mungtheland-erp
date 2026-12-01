@@ -105,7 +105,8 @@ function textCandidates(blocks){
  };
  // Only known, non-answer presentation block fields.
  const candidateTypes=new Set(['TEXT','FORM_TITLE','TITLE','LABEL',
-  'HEADING_1','HEADING_2','HEADING_3','PARAGRAPH']);
+  'HEADING1','HEADING2','HEADING3','HEADING_1','HEADING_2',
+  'HEADING_3','PARAGRAPH']);
  for(const block of blocks){
   if(!candidateTypes.has(block.type))continue;
   if(block.type==='TEXT')diagnostics.textBlockCount++;
