@@ -141,3 +141,20 @@ try {
 공식 근거: https://developers.tally.so/api-reference/endpoint/forms/list ; https://developers.tally.so/api-reference/endpoint/forms/questions/list .
 
 결제·발급·실계약 승인 차단 유지. 추가 인프라 신규비용 0원. 운영용 Tally 포함 그 어떤 양식도 수정·삭제하지 않음.
+
+## 실제 Tally GET /forms 결과를 이용한 조회 대상 정정 (2026-12-01)
+
+사용자 PC에서 인증된 `GET /forms?page=1&limit=500` 반환 집계:
+
+- 총 목록 4건, `hasMore:false`, 과거 설정 ID `F1Q94W` 미포함.
+- 개발용 공개 공유 ID와 동일한 `OQGrdk`가 `items[].id`에 존재.
+- 입소 계약서 제목 후보로 개발용 `OQGrdk`와 **운영용 `PRzER1`**이 함께 확인됨. 이름이 같으므로 제목 일치만으로 대상 판정 금지.
+- Questions API 최초 404는 `GET /forms/F1Q94W/questions`를 고정 호출해서 발생했음. 계정 자체에서 API가 작동한 것은 양식 목록 응답으로 확인됨.
+
+수정 내역: `dev-tally-form-metadata-readonly.js`의 현재 DEV API 양식 ID를 `OQGrdk`로 변경하여 `GET /forms/OQGrdk` 및 `GET /forms/OQGrdk/questions`가 되도록 함. 관련 단위 테스트 2개 파일에서 **`PRzER1`, `F1Q94W`는 금지 대상**으로 유지하며 새 고정 경로 검사.
+
+경고: 기존 웹훅 검증 픽스처의 `F1Q94W`와 실제 API에서 확인한 현재 양식 ID의 불일치 원인은 별도 조사 필요. **웹훅의 과거 ID/검증 코드/실제 원본 서명 이벤트는 임의로 변조하지 않음.** API 목록의 ID만으로 과거 webhook이 입증되거나 2026-11-29 서명 기록이 승인되는 것은 아님.
+
+새 테스트 사례 추가 없이 기존 테스트 1021개 대상의 소스만 보정. 별도 JS 테스트 점검 26 PASS, 0 FAIL(Windows에서 전체 Node 테스트 재실행 전). 사용자가 1021 PASS 재확인 후, 기존에 보관한 API 키로 질문 조회를 재시도할 수 있음. GitHub/Tally 운영용 문서·Google Sheets/Firestore/결제·이용권에 수정 없음.
+
+공식 API 안내: https://developers.tally.so/api-reference/endpoint/forms/list ; https://developers.tally.so/api-reference/endpoint/forms/questions/list .
