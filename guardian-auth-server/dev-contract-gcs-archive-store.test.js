@@ -68,7 +68,8 @@ test('concurrent attempts produce one saved object with no overwrite',async()=>{
 test('ambiguous network failure never retries or claims confirmed preservation',async()=>{
  const f=fakeBucket({afterWriteFailure:true}),s=service(f);
  const first=await s.createOnce({intakeSubmissionId:ID,originalBytes:payload});safe(first);
- assert.equal(first.reason,'DEV_ARCHIVE_WRITE_OUTCOME_UNKNOWN');assert.equal(first.writes,0);
+ assert.equal(first.reason,'DEV_ARCHIVE_WRITE_OUTCOME_UNKNOWN');assert.equal(first.writes,null);
+ assert.equal(first.readOnly,false);
  assert.equal(f.objects.size,1);
  const again=await s.createOnce({intakeSubmissionId:ID,originalBytes:payload});safe(again);
  assert.equal(again.reason,'DEV_ARCHIVE_DUPLICATE_REJECTED');assert.equal(f.objects.size,1);
