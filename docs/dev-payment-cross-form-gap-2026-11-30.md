@@ -53,3 +53,32 @@ git switch --detach origin/feature/dev-contract-archive-design
 cd .\guardian-auth-server
 node --test .\dev-payment-link-audit.test.js .\dev-contract-synthetic-local-archive.test.js .\dev-contract-to-erp-critical-path-synthetic.test.js
 ```
+
+
+### 2026-12-01 추가 LIVE DEV 이벤트/ERP 검토 시트 읽기
+
+- 연결된 멍더랜드 Google Sheets에서 고정 DEV 스프레드시트 `1bnBBzAEOKxk_YnSKKMpCL5iBYLT9-I8Op51N8W37Z2k`의 두 개 탭을 읽기 전용으로 재조회.
+- `DEV_결제증빙_이벤트!A1:U20`: 헤더 21열, **데이터 행 0건**.
+- `DEV_ID_연결검토!A1:I20`: 헤더 9열, **데이터 행 1건**. 본 조회는 매핑 상태별 세부 승인/서명 조건이나 해당 행의 개인정보를 출력하지 않음.
+- 과거 검증: `DEV_결제서_응답!A2:A25` 결제 제출 ID 4개, `D2:D25` 연결 토큰 3개(형식 유효), 나머지 1개는 토큰 없음. 형식 일치만으로 서버 발급·계약·정산 인증 불가.
+- **실제 정산 확인 이벤트가 없으므로 결제 승인/이용권 발급/운영 배포는 계속 BLOCKED.**
+
+#### PC에서 기존 서버 보관 토큰을 확인하는 다음 검증 (읽기 전용)
+
+- `guardian-auth-server/dev-payment-link-audit.js`는 고정 DEV 결제·입소 시트에서 읽기 전용 Google Sheets OAuth로 `A1:D1000`, `A1:A1000` 조회하고, 개발용 로컬 `MD_DEV_INTAKE_LINK_DIRECTORY`의 서버 발급 토큰 예약을 해시 파일명으로 확인.
+- CLI는 최근 수정되어 제출 ID·이름·전화번호·실제 토큰이 아닌 **사유별 건수만** stdout 출력. 토큰 저장소 디렉터리가 없거나 Google ADC가 없으면 fail-closed.
+- PowerShell에서 비밀값을 대화에 복사할 필요 없음:
+```powershell
+cd "$HOME\mungtheland-contract-check"
+if (git status --porcelain) { throw '변경 파일이 있어 중단합니다.' }
+git fetch origin feature/dev-contract-archive-design
+git switch --detach origin/feature/dev-contract-archive-design
+cd .\guardian-auth-server
+if (-not $env:MD_DEV_INTAKE_LINK_DIRECTORY -or
+    -not (Test-Path -LiteralPath $env:MD_DEV_INTAKE_LINK_DIRECTORY -PathType Container)) {
+  throw 'BLOCKED: 개발용 토큰 보관 폴더가 설정되지 않았거나 존재하지 않습니다.'
+}
+$env:GOOGLE_CLOUD_PROJECT = 'mungtheland-guardian-test'
+node .\dev-payment-link-audit.js
+```
+- `VERIFIED_DEV_LINK`의 개수는 발급 토큰과 시트 입소 ID의 *서버 보관 참조*에 대한 검증이며 **계약 효력/입금/실제 발급 적격이 아님**.
