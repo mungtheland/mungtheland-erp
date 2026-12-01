@@ -171,3 +171,28 @@ cd .\guardian-auth-server
 node --test .\dev-tally-webhook-verifier.test.js
 npm.cmd test
 ```
+
+
+## 2026-12-01 internal form ID and durable replay ledger (not deployed)
+
+- Read-only public DEV Tally page inspection of `https://tally.so/r/OQGrdk` exposed `var _tallyFormId = 'F1Q94W'` in initial inline JavaScript. This is the **internal** Tally form identifier; `OQGrdk` is only the public share slug. No form edits/submissions were made.
+- `dev-tally-webhook-replay-ledger.js` fixes `INTAKE_FORM_ID='F1Q94W'` and privately constructs the Tally HMAC-SHA256 webhook verifier using a configured secret. The production intake form `PRzER1` and developer payment form `VpJWxM` are rejected. Do not use the share slug as `data.formId`.
+- A separate **independent** HMAC ledger key derives Firestore document IDs from `projectId + formId + eventId` and `projectId + formId + submissionId`. The entire signed JSON body, names, responses, and signature secrets are **not persisted**.
+- One Firestore transaction reads both hashed keys before creating two documents. Exact retransmission is ignored with zero writes; conflicting or partial history is blocked; ambiguous post-commit errors remain `writes:null` and require reconciliation. This prevents blindly replaying non-idempotent ingestion.
+- The successful record only indicates delivery identity was reserved. It does **not** prove the acceptance or exact text of terms. Returned flags continue `contractSignedVerified:false`, `submissionTermsCaptured:false`, `sourceRecordImmutable:false`, `archiveWriteAuthorized:false`, `paymentEligible:false`, and `passIssuable:false`.
+- The ledger is **not** wired to the live Firebase database, HTTP listener, Tally webhooks, the GCS archive, ERP, or pass issuance. No real webhook or customer data was written. The signing secret and ledger HMAC key must be supplied exclusively by a secure secrets manager and must never be committed.
+- A real deployment still requires an authenticated HTTPS webhook receiver, verified internal form ID in an actual signed delivery, a restricted Firestore service identity and project/database selection, no public access, atomic recovery tests, monitoring of unresolved commit outcomes, and privacy/retention policy. The old 2026-12-01 submission `o9JOLlM` cannot be retrospectively classified as originally authenticated by this new webhook setup.
+- `dev-tally-webhook-replay-ledger.test.js` uses synthetic signatures and an in-memory transaction mock for duplicate delivery, 50-way concurrency, conflict, cross-form rejection, wrong project, tampered body, and unknown commit result.
+
+References: Tally official webhook signing/retries https://tally.so/help/webhooks ; Firebase Firestore transactions https://firebase.google.com/docs/firestore/manage-data/transactions
+
+Windows isolated-worktree check:
+```powershell
+cd "$HOME\mungtheland-contract-check"
+git status --short
+git fetch origin feature/dev-contract-archive-design
+git switch --detach origin/feature/dev-contract-archive-design
+cd .\guardian-auth-server
+node --test .\dev-tally-webhook-replay-ledger.test.js
+npm.cmd test
+```
