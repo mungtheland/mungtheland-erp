@@ -712,3 +712,46 @@ try {
 ```
 
 새 출력의 `safeHtmlSchemaTextInvalidReasons`만으로 TEXT 6개를 거부한 **배열 구조의 종류**를 구분한 뒤 다음 파서 수정을 결정. 통과 이전에 계약 원문/서명 승인 하지 않음. 비용 0원, 운영용 Tally `PRzER1` 무수정.
+
+## 2026-12-01 실제 Tally TEXT 6개 `RUN_HAS_NON_ARRAY_METADATA` 원인 분석 및 수정
+
+사용자의 최신 인증된 DEV `GET /forms/OQGrdk` 비식별 진단:
+
+- 전체 폼 블록 150개, 기존 SHA-256 `18e124a7d0a5ad225da9d862320b3cc9b7ce13ee7daa021d08b11c61e69e19b3` 동일.
+- TEXT 16개 중 `safeHtmlSchemaTextBlockCount:10`, `safeHtmlSchemaTextBlockInvalidCount:6`.
+- `safeHtmlSchemaTextInvalidReasons:{RUN_HAS_NON_ARRAY_METADATA:6}`. 즉 **TEXT 6개의 텍스트 실행 단위에서 두 번째 이후 요소에 배열 아닌 형식이 있다**. 그 형식이 실제 object인지 숫자/문자열/불리언인지는 **아직 직접 검증되지 않았음**.
+- 참고용 실제 Tally API 사례(비공식): https://academy.mobayilo.com/learn/web-development/debugging-third-party-apis 는 TEXT/TITLE 라벨이 `safeHTMLSchema:[["Text",{}]]` 형태로 저장되는 예시를 제시. 따라서 plain JSON object 형태의 서식 메타데이터가 유력하며, 실제 멍더랜드 데이터에서 사용했는지는 재조회로 확인할 것.
+
+**DEV 브랜치 코드 수정**:
+
+- `dev-tally-current-terms-block-digest.js`: schema 텍스트 튜플 `[첫 번째 문자열, 메타데이터...]`에서 서식 메타데이터가 `[]`, `{}` 또는 `null`인 경우 허용. **오직 첫 문자열만 표시 문구 후보에 사용하며 메타데이터 키/값과 고객 이름/URL 등을 검색하거나 출력하지 않음**.
+- 메타데이터가 숫자·문자열·불리언 등일 때에는 여전히 `RUN_HAS_UNSUPPORTED_METADATA_TYPE`으로 거부(fail-closed). 중첩·크기 제한 유지.
+- `safeHtmlSchemaObjectMetadataRunCount`라는 **객체 메타데이터 발생 실행 단위 수**를 새로 집계. 실제 6개의 원인이 object였으면 오류 건수가 0으로 줄어들 수 있음. 이 카운트는 정적 문구의 서식 구조만 나타내며 계약 증거가 아님.
+- 관련 합성 테스트 3개 추가, 원래 테스트 중 object가 잘못된 메타데이터라고 가정한 2개는 primitive metadata를 거부하는 형태로 변경.
+- 해당 파일의 합성 테스트 **32/32 PASS** 별도 V8 점검 (Node Windows 전체 테스트 아님). 지난 문서 예상 전체 1130개 + 신규 3개 = **1133개 예상**. 전체 통과는 사용자 PC 테스트 전 미확정.
+
+**사용자 PC에서 재검증**:
+
+```powershell
+cd "$HOME\mungtheland-contract-check"
+$changes = git status --porcelain
+if ($changes) { throw 'Git 변경 파일이 있어 중단합니다.' }
+git fetch origin feature/dev-contract-archive-design
+git switch --detach origin/feature/dev-contract-archive-design
+cd .\guardian-auth-server
+node --test .\dev-tally-current-terms-block-digest.test.js
+if ($LASTEXITCODE -ne 0) { throw '단위 테스트 실패' }
+$secure = Read-Host 'Tally API Key' -AsSecureString
+$ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
+try {
+  $env:MD_DEV_TALLY_API_KEY = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr)
+  node .\dev-tally-current-terms-block-digest-check.js
+} finally {
+  [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr)
+  Remove-Item Env:MD_DEV_TALLY_API_KEY -ErrorAction SilentlyContinue
+}
+```
+
+관찰할 값: `safeHtmlSchemaTextBlockCount` (16 기대, 확정 아님), `safeHtmlSchemaTextBlockInvalidCount` (0 기대, 확정 아님), `safeHtmlSchemaTextInvalidReasons`, `safeHtmlSchemaObjectMetadataRunCount`, `possibleClauseNumbers` (1~8 기대, 확정 아님), 버전 1.0/시행일 존재.
+
+**계약 유효성**: 2026-11-29 테스트 제출 12건은 2026-12-07 시행일 이전이며 어떤 추출 성공도 실제 게시/당시 노출/서명시점 약관/웹훅 HMAC/원본 보존의 검증을 대신하지 않음. 모든 `NEEDS_REVIEW` 및 계약·ERP 승인·결제·이용권 발급·배포 차단 계속. 추가 비용 0원, 운영용 `PRzER1` 수정 없음.
