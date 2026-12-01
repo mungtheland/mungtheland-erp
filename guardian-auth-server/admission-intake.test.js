@@ -38,7 +38,7 @@ function fixtureService({ sourceVerification = 'SYNTHETIC_FIXTURE', mapping = TA
           normalizedData: payload.data || { guardianName: 'Synthetic Guardian', phone: 'synthetic', dogName: 'Synthetic Dog' },
           requiredFieldStatus: payload.requiredFieldStatus === undefined ? 'SYNTHETIC_FIXTURE_COMPLETE' : payload.requiredFieldStatus,
           contractEvidence: payload.contractEvidence === undefined ? {
-            accepted: true, version: '1.0', effectiveDate: '2026-12-07',
+            accepted: true, version: '1.1', effectiveDate: '2026-12-07',
             submittedAt: '2026-11-28T00:00:00.000Z', evidenceRef: 'SYN-EVIDENCE-1', source: 'SYNTHETIC_FIXTURE'
           } : payload.contractEvidence,
           privacyNoticeEvidence: payload.privacyNoticeEvidence === undefined ? {
@@ -148,7 +148,7 @@ test('application ID collision from the server ID factory fails closed', async (
     authenticateSubmission: async (_credential, payload) => ({
       verified: true, channel: 'SYNTHETIC_FIXTURE', submissionId: payload.submissionId,
       normalizedData: { dogName: 'Synthetic Dog' }, requiredFieldStatus: 'SYNTHETIC_FIXTURE_COMPLETE',
-      contractEvidence: { accepted: true, version: '1.0', effectiveDate: '2026-12-07', submittedAt: '2026-11-28', evidenceRef: 'SYN-E1' },
+      contractEvidence: { accepted: true, version: '1.1', effectiveDate: '2026-12-07', submittedAt: '2026-11-28', evidenceRef: 'SYN-E1' },
       privacyNoticeEvidence: { version: 'SYN-P1', presentedAt: '2026-11-28', evidenceRef: 'SYN-N1' }
     }),
     idFactory: () => 'SYN-APP-COLLISION', now: () => '2026-11-28T00:00:00Z'
