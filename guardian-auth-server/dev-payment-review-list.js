@@ -1,7 +1,7 @@
 'use strict';
 // DEV-only authenticated read projection for staff payment review.
 // Never returns intakeLinkToken, phone numbers or payment credentials.
-const {audit}=require('./dev-payment-link-audit');
+const {auditDevPaymentRows}=require('./dev-payment-link-audit');
 const PAYMENT_SHEET='1bnBBzAEOKxk_YnSKKMpCL5iBYLT9-I8Op51N8W37Z2k';
 const INTAKE_SHEET='1E0HjSRuAkiX1MNJBCllhewOH1kJ8pxHRHbVpccBFHnk';
 const ID=/^[A-Za-z0-9._:-]{1,160}$/;
@@ -15,20 +15,20 @@ function verifyHeaders(rows,schema,kind){
   Object.entries(schema).some(([col,title])=>rows[0][Number(col)]!==title))
   throw Error('DEV_'+kind+'_SCHEMA_MISMATCH');
 }
-function createDevPaymentReviewService({sheets,directory,auditFn=audit}={}){
+function createDevPaymentReviewService({sheets,directory,auditFn=auditDevPaymentRows}={}){
  if(!sheets?.spreadsheets?.values?.get||typeof directory!=='string'||
   typeof auditFn!=='function')throw Error('DEV_PAYMENT_REVIEW_NOT_CONFIGURED');
  return Object.freeze({async list(){
-  // Audit validates real on-disk hashed issuance records and duplicate tokens.
-  // Detail reads carry no authorization or identity matching authority.
-  const [verified,payment,intake]=await Promise.all([
-   auditFn({sheets,directory}),
+  // Read once, then audit the EXACT same server-owned snapshots shown to staff.
+  // This prevents a changing token or row value between separate Sheets reads.
+  const [payment,intake]=await Promise.all([
    sheets.spreadsheets.values.get({spreadsheetId:PAYMENT_SHEET,range:"'DEV_결제서_응답'!A1:M1000"}),
    sheets.spreadsheets.values.get({spreadsheetId:INTAKE_SHEET,range:"'시트1'!A1:H1000"})
   ]);
   const p=payment?.data?.values,i=intake?.data?.values;
   verifyHeaders(p,HEADERS.payment,'PAYMENT');
   verifyHeaders(i,HEADERS.intake,'INTAKE');
+  const verified=await auditFn({paymentRows:p,intakeRows:i,directory});
   if(!Array.isArray(verified)||verified.length!==p.length-1||
    p.slice(1).some((r,j)=>!Array.isArray(r)||!ID.test(r[0]||'')||r[0]!==verified[j].paymentSubmissionId))
    throw Error('DEV_PAYMENT_AUDIT_SNAPSHOT_MISMATCH');
