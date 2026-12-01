@@ -8,7 +8,8 @@ const valid=x=>typeof x==='string'&&ID.test(x);
 const fail=reason=>Object.freeze({status:'BLOCKED',reason,writes:0,paymentEligible:false,passIssuable:false});
 function createDevPaymentConfirmationDryRun(ports={}){
  const {authenticate,partnerSubjectIds,readLinkedPayments,loadTrustedApplication,
-  loadSignedContract,loadVerifiedSettlement,loadPaymentHistory,now,decisionIdFactory}=ports;
+  loadSignedContract,loadVerifiedSettlement,loadPaymentHistory,now,decisionIdFactory,
+  inspectEvidenceEvents}=ports;
  const configured=[authenticate,readLinkedPayments].every(x=>typeof x==='function')&&
   Array.isArray(partnerSubjectIds)&&partnerSubjectIds.length===2&&
   new Set(partnerSubjectIds).size===2&&partnerSubjectIds.every(valid);
@@ -37,7 +38,25 @@ function createDevPaymentConfirmationDryRun(ports={}){
    if(linked.status!=='INTAKE_REFERENCE_FOUND'||linked.reason!=='VERIFIED_DEV_LINK'||
     linked.writes!==0||linked.paymentEligible!==false||!valid(linked.intakeSubmissionId))
     return fail('DEV_INTAKE_LINK_NOT_VERIFIED');
-   if(!evidenceConfigured)return fail('TRUSTED_ERP_EVIDENCE_PORTS_REQUIRED');
+   // Check the fixed DEV evidence-event sheet only after authenticated linking.
+   // A Sheets event is not independent proof of payment. Never use it as such.
+   let eventReadiness=null;
+   if(typeof inspectEvidenceEvents==='function'){
+    eventReadiness=await inspectEvidenceEvents(input.paymentSubmissionId);
+    if(!eventReadiness||eventReadiness.status!=='BLOCKED'||
+       eventReadiness.verifiedSettlement!==false||
+       eventReadiness.paymentEligible!==false||eventReadiness.passIssuable!==false||
+       eventReadiness.readOnly!==true||eventReadiness.writes!==0||
+       typeof eventReadiness.reason!=='string')
+      return fail('DEV_SETTLEMENT_EVENT_READ_INVALID');
+    if(eventReadiness.reason!=='DEV_SETTLEMENT_EVENT_INDEPENDENT_PROOF_REQUIRED')
+      return fail(eventReadiness.reason);
+   }
+   if(!evidenceConfigured){
+    return fail(eventReadiness?
+      'DEV_SETTLEMENT_EVENT_INDEPENDENT_PROOF_REQUIRED':
+      'TRUSTED_ERP_EVIDENCE_PORTS_REQUIRED');
+   }
    // All ERP IDs and settlement references come from server-owned authenticated
    // readers, NOT a browser request, Tally contents, or name/phone matching.
    const app=await loadTrustedApplication(input.paymentSubmissionId);
