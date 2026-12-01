@@ -43,6 +43,15 @@ test('simultaneous identical requests create one simulated event and replay the 
  assert.ok(results.every(x=>x.writes===0&&x.paymentEligible===false&&x.passIssuable===false));
  assert.equal(f.store.inspectCount(),1);
 });
+test('retry from the other co-owner with new timestamp and decision ID stays idempotent',async()=>{
+ const f=fixture(),first=policy();
+ const later={...first,evidence:{...first.evidence,
+  confirmedBy:owners[1],confirmedAt:'2026-12-01T06:10:00.000Z',
+  decisionId:'DEV-DECISION-0002'}};
+ assert.equal((await f.service.simulate({environment:'DEV',policyPlan:first})).status,'SIMULATED_CREATE');
+ assert.equal((await f.service.simulate({environment:'DEV',policyPlan:later})).status,'SIMULATED_REPLAY');
+ assert.equal(f.store.inspectCount(),1);
+});
 test('same provider reference reused across different requests and applications is blocked',async()=>{
  const f=fixture();
  assert.equal((await f.service.simulate({environment:'DEV',policyPlan:policy()})).status,'SIMULATED_CREATE');
