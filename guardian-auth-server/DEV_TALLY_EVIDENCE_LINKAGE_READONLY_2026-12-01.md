@@ -480,7 +480,7 @@ Tally 공식 도움말 https://tally.so/help/form-version-history : 자동 저�
 신규 `dev-tally-version-submission-time-readonly.js`, `.test.js`, `-check.js`: 인증된 현재 Tally DEV REST 2026-11-29 완료 제출 12건의 submittedAt을 11월29일 `14:02` 한국 시간이라고 **가정**한 버전 기록 시각과 대조하여 `beforeVersionMinute`, `withinVersionMinute`, `afterVersionMinute` 건수만 집계. 원본 제출 ID·실제 시간·이름·서명 URL은 미출력.
 
 - 화면 UI의 타임존, Tally의 실제 라이브 게시 시각, 제출당시 보였던 계약서/동의 원문 등은 전혀 확정하지 않으며 모든 결과 `NEEDS_REVIEW`, `contractSignedVerified:false`, `paymentEligible:false`, `passIssuable:false`, `deploymentAllowed:false` 유지.
-- 신규 합성 테스트 10개 별도 V8 점검 10 PASS. Windows PC 전체 Node 테스트는 미확인. 이전 예측 1082개 + 10개 = **예상 1092개**.
+- 신규 합성 테스트 10개 별도 V8 점검 10 PASS. Windows PC 전체 Node 테스트는 미확인. 최초 PC 확정 1021개 이후 추가된 테스트: 양식 목록 9, 질문 핀 8, REST 제출 ID 12, 서명 이미지 19, Sheets 조인 10, 현재 블록 해시 12, 버전 시간대 10 = 총 80개. **예상 전체 1101개**(PC 실행 전 미확정). 이전 섹션의 일부 중간 예상치(1030/1041/1051/1070/1082)는 추가된 양식 목록 테스트 9개를 누락해 낮게 적힌 수치이며 결과 실패가 아님.
 
 ### PC 실행
 
