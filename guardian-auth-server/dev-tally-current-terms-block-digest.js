@@ -29,41 +29,81 @@ function sortedReplacer(_,v){
  if(!v||typeof v!=='object'||Array.isArray(v))return v;
  return Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]]));
 }
+// The Tally API TEXT block schema documents payload.html. It may be richly
+// marked up; do not inject spaces at every inline tag boundary, since doing
+// so splits '제1조' and version/effective-date phrases. Only aggregate
+// fixed-category diagnostics; never disclose actual form text or HTML.
+function decodeBasicHtml(value){
+ return value.replace(/&#(?:x([0-9a-fA-F]{1,6})|([0-9]{1,7}));/g,(_,hex,dec)=>{
+  const n=parseInt(hex||dec,hex?16:10);
+  return n>0&&n<=0x10ffff&&!(n>=0xd800&&n<=0xdfff)?
+   String.fromCodePoint(n):' ';
+ }).replace(/&nbsp;|&#160;/gi,' ')
+ .replace(/&lt;/gi,'<').replace(/&gt;/gi,'>')
+ .replace(/&amp;/gi,'&').replace(/&quot;/gi,'"');
+}
+function collectVisibleHtml(html){
+ // Break block boundaries, but concatenate pieces of a word split by spans.
+ // This is a heuristic (no browser layout, hidden styles or runtime logic).
+ return decodeBasicHtml(html
+  .replace(/<(?:br|hr)\b[^>]*\/?>/gi,' ')
+  .replace(/<\/(?:p|div|h[1-6]|li|section|article|table|tr)>/gi,' ')
+  .replace(/<[^>]*>/g,''))
+  .replace(/\s+/g,' ').trim();
+}
 function textCandidates(blocks){
- const seen=new Set();
- const words=[];
+ const seen=new Set(),parts=[];
+ const diagnostics={
+  textBlockCount:0,textBlockHtmlStringCount:0,
+  staticHtmlFieldCount:0,otherTextFieldsCount:0,
+  textBlockEmptyHtmlCount:0,totalStaticHtmlChars:0,
+  staticHtmlNumericEntityCount:0
+ };
+ // Only known, non-answer presentation block fields.
+ const candidateTypes=new Set(['TEXT','FORM_TITLE','TITLE','LABEL',
+  'HEADING_1','HEADING_2','HEADING_3','PARAGRAPH']);
  for(const block of blocks){
-  // Narrow to Tally static content, never responses, user accounts or
-  // names. A question label mentioning "제1조부터 제8조까지" is NOT the terms.
+  if(!candidateTypes.has(block.type))continue;
+  if(block.type==='TEXT')diagnostics.textBlockCount++;
   const payload=block.payload;
   if(!payload||typeof payload!=='object'||Array.isArray(payload))continue;
   for(const field of ['html','text','title']){
-   const v=payload[field];
-   if(typeof v!=='string'||v.length>100000)continue;
-   words.push(v);
+   const value=payload[field];
+   if(typeof value!=='string'||value.length>100000)continue;
+   if(field==='html'){
+    diagnostics.staticHtmlFieldCount++;
+    if(block.type==='TEXT')diagnostics.textBlockHtmlStringCount++;
+    if(!value.trim())diagnostics.textBlockEmptyHtmlCount++;
+    if(/&#(?:x[0-9a-fA-F]+|[0-9]+);/i.test(value))
+     diagnostics.staticHtmlNumericEntityCount++;
+    diagnostics.totalStaticHtmlChars+=value.length;
+    parts.push(collectVisibleHtml(value));
+   }else{
+    diagnostics.otherTextFieldsCount++;
+    parts.push(decodeBasicHtml(value));
+   }
   }
  }
- const joined=words.join(' ').replace(/<[^>]*>/g,' ').replace(/&nbsp;/g,' ')
-  .replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&amp;/g,'&')
-  .replace(/\s+/g,' ');
- // Consent wording ("제1조부터 제8조까지") is a range mention,
- // not proof the actual clause text is displayed. Remove the whole range.
- const withoutRanges=joined.replace(/제\s*[1-8]\s*조\s*부터\s*제\s*[1-8]\s*조\s*까지/g,'');
+ const joined=parts.join(' ').replace(/\s+/g,' ');
+ // Question wording may reference the clause range without carrying
+ // contract clauses; never infer 8 actual clauses from that phrase.
+ const withoutRanges=joined.replace(/제\s*[1-8]\s*조\s*부터\s*제\s*[1-8]\s*조\s*까지/g,' ');
  const regex=/제\s*([1-8])\s*조(?!\s*부터)/g;
  for(const m of withoutRanges.matchAll(regex))seen.add(Number(m[1]));
  const versions=[];
  for(const mark of ['1.0','1.1']){
-  if(new RegExp('(?:v|버전\\s*|version\\s*)'+mark.replace('.','\\.'),'i')
-      .test(joined))versions.push(mark);
+  const escaped=mark.replace('.','\\.');
+  if(new RegExp('(?:v(?:ersion)?\\s*|버전\\s*)'+escaped,'i').test(joined))
+   versions.push(mark);
  }
- const dateMention=joined.includes('2026.12.07')||
-  joined.includes('2026-12-07')||
-  joined.includes('2026/12/07');
+ const dateMention=/2026\s*[./-]\s*12\s*[./-]\s*07/.test(joined);
  return Object.freeze({
+  ...diagnostics,
   possibleClauseNumbers:Object.freeze([...seen].sort((a,b)=>a-b)),
   currentVersionTextHints:Object.freeze(versions),
   expectedEffectiveDateMentionedInText:dateMention,
-  textMarkersAreHeuristicOnly:true
+  textMarkersAreHeuristicOnly:true,
+  actualTextOrHtmlOutput:false
  });
 }
 function inspectDevCurrentFormTerms(raw){
