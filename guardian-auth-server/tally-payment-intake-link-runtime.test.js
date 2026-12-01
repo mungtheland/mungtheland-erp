@@ -9,6 +9,7 @@ test('DEV runtime issues a durable token and resolves it after restart, without 
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'mung-link-runtime-'));
  await fs.chmod(dir,0o700);
  const config={privateDirectory:dir,allowedSubjectIds:['owner-a','owner-b'],
+  verifyIntakeSubmission:async id=>id==='intake-001',
   authenticate:async t=>t==='valid'?{verified:true,status:'active',role:'co-owner',subjectId:'owner-a'}:null};
  try{
   const runtime=createDevIntakeLinkRuntime(config);
