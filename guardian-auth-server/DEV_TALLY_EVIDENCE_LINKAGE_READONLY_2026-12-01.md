@@ -308,3 +308,44 @@ try {
 ```
 
 Sources: https://developers.tally.so/api-reference/endpoint/forms/submissions/list and https://tally.so/help/webhooks .
+
+## 2026-12-01 DEV 서명 이미지 12건 실제 읽기 결과 및 중복 해시 분석 보완
+
+사용자 PC의 실제 실행 결과:
+
+- `reason:DEV_SIGNATURE_IMAGE_BYTES_OBSERVED_ONLY` / `signatureFileBytesReadable:true` / `signatureImageMagicVerified:true`.
+- `inspectedImageCount:12`, `observedMimeCounts.png:12` (JPEG/WebP 0), `filesWritten:0`.
+- `distinctImageHashCount:10`: 12개 파일 중 바이트가 완전히 같은 이미지의 **추가 출현 횟수는 합계 2회**. 그러나 이 집계만으로 '2개 쌍이 반복됐는지' 또는 '1개 이미지가 3회 등장했는지'는 알 수 없음.
+- 이미지 시작 바이트 형식이 PNG와 일치한다는 **매직 바이트 검사만 수행**한 상태. 완전한 PNG 디코딩·화상 내용 진위·손글씨 내용 분석은 수행하지 않음.
+- **개발용 테스트 12건 전부 2026-11-29 KST 제출이며 계약서 시행일 2026-12-07 이전**. 실제 유효 계약 승인 근거 아님.
+
+이번 보완 코드:
+
+- `dev-tally-signature-image-readonly.js`에서 SHA-256 해시를 메모리 내 빈도 지도로 집계하도록 수정. 출력은 `duplicateImageGroupCount`, `duplicateImageExtraFileCount`, `duplicateImageGroupSizes`(중복 그룹 크기별 그룹 수), `duplicateImageContentRequiresManualReview`만 포함. 누가 제출했는지·어떤 URL인지·해시 원문·원본 이미지는 미출력.
+- 추가 중복 감지 테스트 **3개**: 12건/10개 해시가 2+2 쌍과 3회 중복인 경우 구분하고, 모두 유일한 경우는 경고를 내지 않음. 합성 로직 테스트 별도 **19 PASS, 0 FAIL**. Windows PC 전체 테스트는 재실행 전.
+- 기존 사용자 PC 전체 마지막 확인은 **1021 PASS**. 그 이후의 새 테스트 20+10+6+3개를 합한 전체 예상은 **1060개**. 사용자가 `npm.cmd test`로 확인하기 전 1060 PASS로 표기하지 않음.
+
+다음 조치: 같은 스크립트 재실행으로 중복 형태 집계 확인. 두 쌍인지 하나의 세 번 반복인지 구분하더라도 **일부 반복은 테스트 과정에서 정상적인 재서명/재사용으로 나타날 수 있으므로 자동 실패 처리나 계약 승인 처리 모두 하지 않음**. 이후 REST 제출 ↔ Google Sheets 제출 식별자 집합 연결 검증, 전자서명 보존 시점·게시 계약서 원문 기록 및 인증된 웹훅 검증이 여전히 필요.
+
+보안/비용: 사용자 개인 PC에서 DEV 양식 `OQGrdk`만 GET. 운영용 `PRzER1` 수정하지 않음. 이름·서명 이미지·API 키·signed URL·개별 SHA-256 값·제출 ID 미저장/미출력. 신규 인프라 비용 0원. 계약·결제·이용권 발급 차단 유지.
+
+### 신규 중복 집계 확인용 로컬 실행
+
+```powershell
+cd "$HOME\mungtheland-contract-check"
+$changes = git status --porcelain
+if ($changes) { throw "Git 변경 파일이 있으므로 중단합니다." }
+git fetch origin feature/dev-contract-archive-design
+git switch --detach origin/feature/dev-contract-archive-design
+cd .\guardian-auth-server
+npm.cmd test
+$secure = Read-Host 'Tally API Key' -AsSecureString
+$ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
+try {
+  $env:MD_DEV_TALLY_API_KEY = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr)
+  node .\dev-tally-signature-image-readonly-check.js
+} finally {
+  [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr)
+  Remove-Item Env:MD_DEV_TALLY_API_KEY -ErrorAction SilentlyContinue
+}
+```
