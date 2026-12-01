@@ -269,3 +269,42 @@ try {
 출력 `DEV_SIGNATURE_IMAGE_BYTES_OBSERVED_ONLY`는 파일 형식 검증 성공일 뿐 계약 승인이 아님. 비정상 URL이나 파일이면 개별 개인정보를 보여주지 않고 FAIL CLOSED.
 
 공식 참고: https://tally.so/help/electronic-signatures ; https://tally.so/help/create-a-pdf-from-form-responses .
+
+## DEV 서명 파일 링크 추출 실패에 대한 보완 — 2026-12-01
+
+사용자가 테스트한 서명 이미지 검사 출력: `DEV_SIGNATURE_RESPONSE_LINKS_REQUIRE_REVIEW`, `signatureFileBytesReadable:false`, `signatureImageMagicVerified:false`. 이 출력은 이미지 바이트 읽기가 시작되기 전 검증에서 거절되었다는 의미이며 파일이 없거나 손상됐다는 증거는 아니다.
+
+원인 가설: 당시 구현이 `responses[signatureQuestion].answer`를 **URL 문자열 하나**로만 간주했다. 공식 Tally REST 제출 API의 `answer` 자료형은 문자열로 표시하지만 값의 직렬화 형식이 명확히 확정되지 않았고, 공식 Tally 웹훅의 `SIGNATURE` 예시는 `[ {id,name,url,mimeType,size} ]` 파일 객체 배열로 제공한다. 따라서 실제 DEV의 REST 반환 구조가 JSON 직렬화된 객체 배열일 가능성을 고려해야 한다. **실제 응답의 본문 구조는 아직 개인정보 보호상 출력하거나 독립 확인하지 않았으므로 가설을 확정 원인으로 표시하지 않는다.**
+
+수정: `dev-tally-signature-image-readonly.js`에서 다음을 추가했다.
+- URL 직접 문자열 외에도 URL을 포함한 **단일 파일 객체**, **단일 파일 객체 배열**, 이 두 구조의 JSON 문자열 직렬화를 지원. 구체적으로 객체의 `url`만 읽고, MIME/파일명/서명 원문은 출력하지 않는다.
+- 인식하지 못한 형식이면 서명 URL 원문 대신 **안전한 집계**(`answerShapes`, `signatureResponsesFound`, `acceptedReferences`, `failureClass`, `formattedAnswerSafeUrlCount`)만 반환한다.
+- `formattedAnswer`에서 유효한 링크가 보이더라도 `answer`가 불명확하면 **대체 사용하지 않고 차단**한다. 허용 호스트 `storage.tally.so`, HTTPS, `/private/`, `id`·`accessToken`·`signature` 검증, 리디렉션 미추종 유지.
+- `dev-tally-signature-image-readonly.test.js`에 객체 배열·JSON 인코딩·형식오류·중복링크·비공개 응답보호 등 **6개** 합성 회귀 테스트 추가. V8 별도 검사 **16개 테스트 성공**. Windows 전체 Node 테스트는 사용자 확인 필요.
+
+전체 테스트 예상: 마지막 확인 1021개 + 이후 기존 질문 pin/REST 테스트 20개 + 이미지 기본 테스트 10개 + 이번 6개 = **1057개**. 해당 숫자는 PC `npm.cmd test`를 실행하기 전의 예상 수이다.
+
+보안 상태: 운영용 `PRzER1`에 접근하지 않았고 DEV 양식·고객 제출·Sheets 수정하지 않았음. API 키, 서명 파일 링크, 제출 ID, 이름, 서명 바이트, 해시 원문을 문서·GitHub에 업로드하지 않음. 신규 인프라 비용 0원. 미검증 실계약 승인·결제·이용권 발급 차단.
+
+실행:
+```powershell
+cd "$HOME\mungtheland-contract-check"
+$changes = git status --porcelain
+if ($changes) { throw "Git 작업 폴더에 변경이 있어 중단합니다." }
+git fetch origin feature/dev-contract-archive-design
+git switch --detach origin/feature/dev-contract-archive-design
+cd .\guardian-auth-server
+npm.cmd test
+
+$secure = Read-Host 'Tally API Key' -AsSecureString
+$ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
+try {
+  $env:MD_DEV_TALLY_API_KEY = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr)
+  node .\dev-tally-signature-image-readonly-check.js
+} finally {
+  [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr)
+  Remove-Item Env:MD_DEV_TALLY_API_KEY -ErrorAction SilentlyContinue
+}
+```
+
+Sources: https://developers.tally.so/api-reference/endpoint/forms/submissions/list and https://tally.so/help/webhooks .
