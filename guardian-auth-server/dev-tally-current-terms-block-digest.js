@@ -63,7 +63,10 @@ function safeHtmlSchemaVisibleText(schema){
  if(!Array.isArray(schema))return fail('ROOT_NOT_ARRAY');
  if(schema.length>3000)return fail('ROOT_TOO_LONG');
  const runs=[],stats={nodes:0,innerContainers:0,nestedRunCount:0,
-  maxDepth:0,chars:0,objectMetadataRunCount:0};
+  maxDepth:0,chars:0,objectMetadataRunCount:0,
+  primitiveMetadataRunCount:0,primitiveMetadataTypes:{
+   string:0,number:0,boolean:0
+  }};
  let error=null;
  function reject(reason){if(!error)error=reason;return false;}
  function visit(node,depth){
@@ -81,9 +84,24 @@ function safeHtmlSchemaVisibleText(schema){
    const metadata=node.slice(1);
    const plainObject=x=>x!==null&&typeof x==='object'&&
     !Array.isArray(x)&&Object.getPrototypeOf(x)===Object.prototype;
-   if(metadata.some(x=>x!==null&&!Array.isArray(x)&&!plainObject(x)))
+   // Formatting metadata is opaque. A primitive is allowed only as
+   // trailing metadata after a visible first string; NEVER inspect or
+   // concatenate its value. JSON-safe scalar types only (no functions).
+   const scalar=x=>typeof x==='string'&&x.length<=10000||
+    typeof x==='number'&&Number.isFinite(x)||
+    typeof x==='boolean';
+   if(metadata.some(x=>x!==null&&!Array.isArray(x)&&
+    !plainObject(x)&&!scalar(x)))
     return reject('RUN_HAS_UNSUPPORTED_METADATA_TYPE');
    if(metadata.some(plainObject))stats.objectMetadataRunCount++;
+   let hasPrimitive=false;
+   for(const item of metadata){
+    if(scalar(item)){
+     hasPrimitive=true;
+     stats.primitiveMetadataTypes[typeof item]++;
+    }
+   }
+   if(hasPrimitive)stats.primitiveMetadataRunCount++;
    const value=node[0];
    if(value.length>100000)return reject('RUN_TEXT_TOO_LONG');
    if((stats.chars+=value.length)>500000)
@@ -107,7 +125,9 @@ function safeHtmlSchemaVisibleText(schema){
   originalCharacters:stats.chars,
   nestedContainerCount:stats.innerContainers,
   maxSchemaDepth:stats.maxDepth,
-  objectMetadataRunCount:stats.objectMetadataRunCount
+  objectMetadataRunCount:stats.objectMetadataRunCount,
+  primitiveMetadataRunCount:stats.primitiveMetadataRunCount,
+  primitiveMetadataTypes:Object.freeze({...stats.primitiveMetadataTypes})
  });
 }
 function textCandidates(blocks){
@@ -122,6 +142,8 @@ function textCandidates(blocks){
   safeHtmlSchemaTextBlockCount:0,safeHtmlSchemaTextBlockInvalidCount:0,
   safeHtmlSchemaNestedContainerCount:0,safeHtmlSchemaMaxDepth:0,
   safeHtmlSchemaObjectMetadataRunCount:0,
+  safeHtmlSchemaPrimitiveMetadataRunCount:0,
+  safeHtmlSchemaPrimitiveMetadataTypes:{string:0,number:0,boolean:0},
   safeHtmlSchemaInvalidReasons:{},
   safeHtmlSchemaTextInvalidReasons:{}
  };
@@ -155,6 +177,11 @@ function textCandidates(blocks){
     diagnostics.safeHtmlSchemaTextCharacters+=safe.originalCharacters;
     diagnostics.safeHtmlSchemaNestedContainerCount+=safe.nestedContainerCount;
     diagnostics.safeHtmlSchemaObjectMetadataRunCount+=safe.objectMetadataRunCount;
+    diagnostics.safeHtmlSchemaPrimitiveMetadataRunCount+=safe.primitiveMetadataRunCount;
+    for(const kind of ['string','number','boolean']){
+     diagnostics.safeHtmlSchemaPrimitiveMetadataTypes[kind]+=
+      safe.primitiveMetadataTypes[kind];
+    }
     diagnostics.safeHtmlSchemaMaxDepth=Math.max(
      diagnostics.safeHtmlSchemaMaxDepth,safe.maxSchemaDepth);
     parts.push(safe.text);
