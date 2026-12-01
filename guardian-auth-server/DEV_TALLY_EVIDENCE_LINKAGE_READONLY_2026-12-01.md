@@ -755,3 +755,21 @@ try {
 관찰할 값: `safeHtmlSchemaTextBlockCount` (16 기대, 확정 아님), `safeHtmlSchemaTextBlockInvalidCount` (0 기대, 확정 아님), `safeHtmlSchemaTextInvalidReasons`, `safeHtmlSchemaObjectMetadataRunCount`, `possibleClauseNumbers` (1~8 기대, 확정 아님), 버전 1.0/시행일 존재.
 
 **계약 유효성**: 2026-11-29 테스트 제출 12건은 2026-12-07 시행일 이전이며 어떤 추출 성공도 실제 게시/당시 노출/서명시점 약관/웹훅 HMAC/원본 보존의 검증을 대신하지 않음. 모든 `NEEDS_REVIEW` 및 계약·ERP 승인·결제·이용권 발급·배포 차단 계속. 추가 비용 0원, 운영용 `PRzER1` 수정 없음.
+
+## 2026-12-01 TEXT 6개 `RUN_HAS_UNSUPPORTED_METADATA_TYPE` 실제 원인 후속
+
+사용자가 재실행한 DEV OQGrdk 진단: TEXT 총 16개, 파서 성공 10·실패 6, `safeHtmlSchemaTextInvalidReasons:{RUN_HAS_UNSUPPORTED_METADATA_TYPE:6}`, `safeHtmlSchemaObjectMetadataRunCount:0`, `possibleClauseNumbers:[]`. 블록 150개, 원본 SHA-256 `18e124a7d0a5ad225da9d862320b3cc9b7ce13ee7daa021d08b11c61e69e19b3` 이전과 동일, 버전 1.0 및 시행일 문자열 발견.
+
+구조 판단: 서식 속성을 배열과 plain-object만 허용했을 때 6개 오류 유형이 `RUN_HAS_NON_ARRAY_METADATA`에서 `RUN_HAS_UNSUPPORTED_METADATA_TYPE`으로 바뀜. 이 값은 일반적인 JSON 문자열/숫자/불리언 등 scalar 메타데이터를 반영할 가능성이 있으며, **실제 각 값의 종류는 아직 관찰하지 않았음**. 원문/서식값/URL을 노출하지 않기 위해 알려진 JSON scalar 문자열(길이 10000 이하), 유한 숫자, 불리언은 opaque formatting으로만 처리하고 **각 튜플의 1번째 문자열만 문구 후보로 사용**하도록 변경. 메타데이터 내부 값은 절대 추출하거나 정규식 검사·출력하지 않음. null/array/plain object도 기존처럼 opaque.
+
+DEV 코드 업데이트: `dev-tally-current-terms-block-digest.js`, `dev-tally-current-terms-block-digest.test.js`.
+- `safeHtmlSchemaPrimitiveMetadataRunCount`, `safeHtmlSchemaPrimitiveMetadataTypes:{string,number,boolean}` 새 **비식별 집계**.
+- 비정상 값, 부적절하게 긴 서식 문자열, 초과 깊이/크기는 fail-closed. 기존 계약서 원문/서명/제출 기록, 운영 Tally 수정 없음.
+- 새 합성 테스트 1개 추가, 기존 scalar 거부 테스트는 opaque scalar 허용 검증으로 조정. 해당 파일의 **33/33 합성 테스트 V8 독립 실행 PASS**. Windows `node --test`/전체 `npm.cmd test`는 아직 사용자 검증 필요.
+- 이전 예상 전체 테스트 1133건 + 신규 테스트 1건 = **1134건 예상** (전체 실행 전 확정 금지).
+
+재검사 시에는 현재 폼 GET 고정 `OQGrdk`만 호출하고 `safeHtmlSchemaTextBlockCount`, `safeHtmlSchemaTextBlockInvalidCount`, `safeHtmlSchemaPrimitiveMetadataRunCount`, `safeHtmlSchemaPrimitiveMetadataTypes`, `possibleClauseNumbers`, `currentVersionTextHints`, `expectedEffectiveDateMentionedInText` 값만 비교. 실패가 여전하면 임의의 원문 덤프 금지, 구조 분류 후 중단.
+
+단위 테스트 & API 재검증: 이전 `dev-tally-current-terms-block-digest-check.js` 명령 재사용. 운영 Tally `PRzER1` 및 실제 고객 저장소 무수정, 신규 비용 0원.
+
+**중요**: 위 문구 힌트 분석과 `form.updatedAt`은 제출 당시 공개/게시/표시된 계약 원문이나 동의 완결성을 보증하지 않음. 2026-11-29 테스트 12건은 2026-12-07 시행일 이전이므로 전부 `NEEDS_REVIEW`; `contractSignedVerified:false`, `paymentEligible:false`, `passIssuable:false`, `deploymentAllowed:false` 유지.
