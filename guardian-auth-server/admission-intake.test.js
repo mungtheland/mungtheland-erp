@@ -364,3 +364,62 @@ test('administrator contract exception records review but never bypasses contrac
   assert.equal(result.audit.at(-1).outcome.contractConfirmationBypassed, false);
   assert.equal(result.contractEvidenceHistory.length, before);
 });
+
+
+test('VERIFIED_ACTUAL policy flag alone cannot confirm a synthetic contract without an evidence gate', async () => {
+  const {workflow}=fixtureService({sourceVerification:'VERIFIED_ACTUAL'});
+  const {application}=await submit(workflow);
+  await reviewAndApprove(workflow,application.applicationId);
+  await workflow.recordFirstVisitIdentityCheck('staff',{
+    applicationId:application.applicationId,expectedRevision:3,
+    result:'MATCHED',reason:'Synthetic first visit'
+  });
+  const before=await workflow.get('admin',application.applicationId);
+  assert.equal(before.status,'APPROVED');
+  await assert.rejects(workflow.confirmContract('admin',{
+    applicationId:application.applicationId,expectedRevision:4,
+    reason:'Attempt to promote policy flag to verified contract'
+  }),assertCode('REAL_CONTRACT_EVIDENCE_GATE_NOT_CONNECTED'));
+  const after=await workflow.get('admin',application.applicationId);
+  assert.equal(after.status,'APPROVED');
+  assert.equal(after.revision,before.revision);
+  assert.deepEqual(after.contractEvidenceHistory,before.contractEvidenceHistory);
+  assert.deepEqual(after.audit,before.audit);
+});
+
+test('TALLY channel with synthetic verified fields and first visit cannot bypass missing real contract originals', async () => {
+  const {workflow}=fixtureService({
+    sourceVerification:'VERIFIED_ACTUAL',
+    mapping:syntheticVerifiedMapping()
+  });
+  const {application}=await submit(workflow,{
+    channel:'TALLY',submissionId:'SYN-TALLY-REAL-GATE-TEST',
+    requiredFieldStatus:'VERIFIED_COMPLETE',
+    answers:{
+      'SYNTHETIC-Q-1':'Synthetic guardian only',
+      'SYNTHETIC-Q-2':'Synthetic phone only',
+      'SYNTHETIC-Q-4':'Synthetic dog only',
+      'SYNTHETIC-Q-10':'yes',
+      'SYNTHETIC-Q-11':'No health concerns'
+    },
+    contractEvidence:{
+      accepted:true,version:'1.1',effectiveDate:'2026-12-07',
+      submittedAt:'2026-12-08T00:00:00Z',
+      evidenceRef:'SYN-TALLY-NOT-A-REAL-PROVIDER-RECORD',
+      source:'VERIFIED_PROVIDER_INGESTION'
+    }
+  });
+  await reviewAndApprove(workflow,application.applicationId);
+  await workflow.recordFirstVisitIdentityCheck('staff',{
+    applicationId:application.applicationId,expectedRevision:3,
+    result:'MATCHED',reason:'Synthetic matching identity'
+  });
+  await assert.rejects(workflow.confirmContract('admin',{
+    applicationId:application.applicationId,expectedRevision:4,
+    reason:'Synthetic provider claim cannot establish signed terms'
+  }),assertCode('REAL_CONTRACT_EVIDENCE_GATE_NOT_CONNECTED'));
+  const after=await workflow.get('admin',application.applicationId);
+  assert.equal(after.status,'APPROVED');
+  assert.equal(after.revision,4);
+  assert.equal(after.contractEvidenceHistory.length,1);
+});
