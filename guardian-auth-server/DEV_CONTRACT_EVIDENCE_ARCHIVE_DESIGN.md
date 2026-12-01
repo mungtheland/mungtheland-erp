@@ -147,3 +147,27 @@ npm.cmd test
 ```
 
 Before any live integration, add authenticated ingestion, explicit approval of canonical historical terms and consent prompts, immutable source-of-truth package capture, governed bucket retention/access, server identity enforcement, and audit trails. Do not connect the low-level GCS `createOnce` directly to client or unverified form input.
+
+
+## DEV Tally signed webhook verification (delivery proof only)
+
+- The official Tally help page https://tally.so/help/webhooks documents optional webhook signing secret and `Tally-Signature` header containing a base64-encoded HMAC-SHA256 of `JSON.stringify(parsedWebhookJson)`. See Tally docs before changing this algorithm.
+- `dev-tally-webhook-verifier.js` is a **pure, DEV-only factory** taking a signing secret plus **verified exact Tally internal form ID** (the `data.formId` field, which need not equal the public `OQGrdk` share slug). The factory is never enabled without both.
+- Verifies bounded UTF-8 JSON, the documented signature using constant-time digest comparison, a fixed internal form ID, `FORM_RESPONSE`, event/submission IDs, creation timestamps, and bounded response-fields structure.
+- The verifier deliberately returns **only non-PII identifiers and dates**. In particular it does not return raw field answers, signature URLs, names, signing secrets or full request bytes.
+- A signed delivery proves only that this **delivery payload** was authenticated under the configured signing secret. It is **not proof** of immutable, unique or replay-resistant archival evidence; the result always has `sourceRecordImmutable:false`, `submissionTermsCaptured:false`, `replayProtectionSatisfied:false`, `archiveWriteAuthorized:false`, `contractSignedVerified:false`, `paymentEligible:false`, `passIssuable:false`, `writes:0`.
+- The adapter is **not an inbound HTTP webhook listener**. It is **not attached** to `local-server.js`, and no actual Tally webhook endpoint, Tally API key, signing secret, cloud bucket or live test submission is created/changed.
+- Prior DEV response `o9JOLlM` cannot be retroactively treated as a signed webhook event, and does not establish submission-time displayed terms.
+- Before any real integration: independently verify the internal development form ID, configure signing secret only in a secure secret store, restrict endpoint to POST/JSON with body-size and timeout limits, maintain an atomic replay ledger keyed by event ID, link signed event to a verified source record and captured original terms, and confirm HTTPS ingress/network policy. Do not connect a public webhook straight to local port 8787 or directly invoke GCS createOnce.
+- `dev-tally-webhook-verifier.test.js` covers signed synthetic payloads, wrong form, invalid/missing signature, tampering, invalid date/content type/body, and replay limitation. Never use real guardian/customer answers in fixtures.
+
+Windows development-only regression:
+```powershell
+cd "$HOME\mungtheland-contract-check"
+git status --short
+git fetch origin feature/dev-contract-archive-design
+git switch --detach origin/feature/dev-contract-archive-design
+cd .\guardian-auth-server
+node --test .\dev-tally-webhook-verifier.test.js
+npm.cmd test
+```
