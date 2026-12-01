@@ -6,7 +6,6 @@
 // Only fixed enums/counts leave this module: NEVER IDs, names, URLs, hashes,
 // signer/signature bytes, webhook secrets or contract text.
 const {FORM_ID,PINS}=require('./dev-tally-current-question-pins');
-const {createHash}=require('node:crypto');
 const PROJECT='mungtheland-guardian-test';
 const EFFECTIVE_DATE='2026-12-07';
 const CONSENTS=Object.freeze(['contract','safety','disclosure','emergency','privacy']);
@@ -167,8 +166,10 @@ function assessDevEvidenceBatch({projectId=PROJECT,records}={}){
  // NEVER release per-record reasons, names, IDs, hashes, time or raw values.
  return result('DEV_EVIDENCE_BUNDLE_DESIGN_ONLY',{
   recordCount:records.length,
-  recordWithMissingOrUnverifiedEvidenceCount:
+  recordWithUnsatisfiedClaimRequirementsCount:
    issueCounts.filter(n=>n>0).length,
+  allClaimChecksPassingStillNeedsIndependentVerification:true,
+  upstreamClaimsAuthenticated:false,
   reasonCounts:Object.freeze(reasonCounts),
   duplicateSignatureImageGroupCount:duplicatedSignatures.length,
   duplicateSignatureImageExtraCount:repeatedSignatureImageCount,
