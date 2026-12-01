@@ -379,8 +379,8 @@ test('standalone HEADING1 contract header is read as a static clause marker',()=
 
 test('invalid TEXT schema reports fixed failure reason only, not original data',()=>{
  const forms=[
-  {schema:[['제1조',{privateName:'PRIVATE-CONTRACT-CONTENT'}]],
-   code:'RUN_HAS_NON_ARRAY_METADATA'},
+  {schema:[['제1조',true]],
+   code:'RUN_HAS_UNSUPPORTED_METADATA_TYPE'},
   {schema:[[['제1조']],{privateName:'PRIVATE-CONTRACT-CONTENT'}],
    code:'CONTAINER_HAS_NON_ARRAY_ITEM'},
   {schema:{text:'PRIVATE-CONTRACT-CONTENT'},code:'ROOT_NOT_ARRAY'},
@@ -405,13 +405,60 @@ test('TEXT-only failure reason count separate from non-TEXT types',()=>{
  const x=fixture();
  x.blocks=[
   {uuid:'safe-invalid-text',type:'TEXT',
-   payload:{safeHTMLSchema:[['TEXT',{}]]}},
+   payload:{safeHTMLSchema:[['TEXT',42]]}},
   {uuid:'safe-invalid-title',type:'TITLE',
-   payload:{safeHTMLSchema:[['TITLE',{}]]}}
+   payload:{safeHTMLSchema:[['TITLE',false]]}}
  ];
  const r=inspect(x);safe(r);
  assert.equal(r.safeHtmlSchemaInvalidCount,2);
  assert.equal(r.safeHtmlSchemaTextBlockInvalidCount,1);
- assert.equal(r.safeHtmlSchemaInvalidReasons.RUN_HAS_NON_ARRAY_METADATA,2);
- assert.equal(r.safeHtmlSchemaTextInvalidReasons.RUN_HAS_NON_ARRAY_METADATA,1);
+ assert.equal(r.safeHtmlSchemaInvalidReasons.RUN_HAS_UNSUPPORTED_METADATA_TYPE,2);
+ assert.equal(r.safeHtmlSchemaTextInvalidReasons.RUN_HAS_UNSUPPORTED_METADATA_TYPE,1);
+});
+
+
+test('six TEXT blocks with Tally plain-object format metadata parse clauses 1-6',()=>{
+ const f=fixture();
+ f.blocks=Array.from({length:6},(_,i)=>({
+  uuid:'tally-object-metadata-contract-'+i,type:'TEXT',
+  payload:{safeHTMLSchema:[
+   ['제'+(i+1)+'조 계약서 본문 PRIVATE-CONTRACT-CONTENT',
+    {tag:'p',className:'PRIVATE_PERSON_NAME',href:'https://example.invalid/accessToken=private'}]
+  ]}
+ }));
+ const r=inspect(f);safe(r);
+ assert.equal(r.safeHtmlSchemaTextBlockCount,6);
+ assert.equal(r.safeHtmlSchemaTextBlockInvalidCount,0);
+ assert.equal(r.safeHtmlSchemaObjectMetadataRunCount,6);
+ assert.deepEqual(r.possibleClauseNumbers,[1,2,3,4,5,6]);
+ assert.equal(r.currentFormBlocksDigestObserved,true);
+ assert.equal(r.contractSignedVerified,false);
+ assert.equal(JSON.stringify(r).includes('PRIVATE_PERSON_NAME'),false);
+ assert.equal(JSON.stringify(r).includes('PRIVATE-CONTRACT-CONTENT'),false);
+});
+test('mixed array and object formatting metadata preserve only the visible first string',()=>{
+ const f=fixture();
+ f.blocks=[{uuid:'tally-mixed-format-metadata',type:'TEXT',payload:{
+  safeHTMLSchema:[['제1조 ',{}],['제2조 ',[['tag','span']]],
+   ['버전 1.0 시행일 2026.12.07',{secret:'제3조'}]]
+ }}];
+ const r=inspect(f);safe(r);
+ assert.equal(r.safeHtmlSchemaTextBlockCount,1);
+ assert.equal(r.safeHtmlSchemaObjectMetadataRunCount,2);
+ assert.deepEqual(r.possibleClauseNumbers,[1,2]);
+ assert.deepEqual(r.currentVersionTextHints,['1.0']);
+ assert.equal(r.expectedEffectiveDateMentionedInText,true);
+ assert.equal(r.displayedTermsAtSubmissionVerified,false);
+});
+test('metadata primitives still fail closed without inferring contractual acceptance',()=>{
+ for(const meta of [true,7,'PRIVATE-CONTRACT-CONTENT']){
+  const f=fixture();
+  f.blocks=[{uuid:'tally-primitive-format-metadata',type:'TEXT',
+   payload:{safeHTMLSchema:[['제1조',meta]]}}];
+  const r=inspect(f);safe(r);
+  assert.equal(r.safeHtmlSchemaTextBlockInvalidCount,1);
+  assert.equal(r.safeHtmlSchemaTextInvalidReasons.RUN_HAS_UNSUPPORTED_METADATA_TYPE,1);
+  assert.deepEqual(r.possibleClauseNumbers,[]);
+  assert.equal(r.passIssuable,false);
+ }
 });
