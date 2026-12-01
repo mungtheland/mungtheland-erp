@@ -5,10 +5,10 @@ const http=require('node:http');
 const HOST='127.0.0.1';
 const PORT=8787;
 const REQUEST_PATH='/api/dev/payment-review/list';
-function request({method='GET',headers={}}={}){
+function request({path=REQUEST_PATH,method='GET',headers={}}={}){
  return new Promise((resolve,reject)=>{
   const req=http.request({
-   hostname:HOST,port:PORT,path:REQUEST_PATH,method,
+   hostname:HOST,port:PORT,path,method,
    headers:{Host:'localhost:'+PORT,...headers},
    timeout:6000
   },res=>{
@@ -33,7 +33,13 @@ async function main(){
   ['invalid Firebase ID token',{headers:{Authorization:'Bearer deliberately-invalid-dev-token'}},403],
   ['foreign Origin',{headers:{Origin:'https://untrusted.example'}},403],
   ['forged Host',{headers:{Host:'untrusted.example:8787'}},403],
-  ['write method',{method:'POST'},405]
+  ['write method',{method:'POST'},405],
+  ['preview: unauthenticated',{path:'/api/dev/payment-confirmation/preview?paymentSubmissionId=2j2Z97L'},401],
+  ['preview: invalid Firebase token',{path:'/api/dev/payment-confirmation/preview?paymentSubmissionId=2j2Z97L',headers:{Authorization:'Bearer deliberately-invalid-dev-token'}},403],
+  ['preview: foreign Origin',{path:'/api/dev/payment-confirmation/preview?paymentSubmissionId=2j2Z97L',headers:{Origin:'https://untrusted.example'}},403],
+  ['preview: forged Host',{path:'/api/dev/payment-confirmation/preview?paymentSubmissionId=2j2Z97L',headers:{Host:'untrusted.example:8787'}},403],
+  ['preview: write method',{path:'/api/dev/payment-confirmation/preview?paymentSubmissionId=2j2Z97L',method:'POST'},405],
+  ['preview: missing submission ID',{path:'/api/dev/payment-confirmation/preview',headers:{Authorization:'Bearer deliberately-invalid-dev-token'}},400]
  ];
  for(const [name,options,expected] of checks){
   const r=await request(options);
@@ -43,7 +49,7 @@ async function main(){
    throw Error('DEV_HTTP_RESPONSE_LEAK_DETECTED '+name);
   process.stdout.write('PASS '+name+': HTTP '+r.status+'\n');
  }
- process.stdout.write('DEV_PAYMENT_REVIEW_HTTP_SMOKE_PASS 5 checks; no writes\n');
+ process.stdout.write('DEV_PAYMENT_REVIEW_HTTP_SMOKE_PASS 11 checks; no writes\n');
 }
 if(require.main===module)main().catch(err=>{
  const message=String(err?.message||'DEV_HTTP_SMOKE_FAILED');
