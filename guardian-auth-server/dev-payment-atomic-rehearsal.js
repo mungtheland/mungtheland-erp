@@ -27,9 +27,11 @@ function buildUniqueKeys(evidence){
  });
 }
 function digestEvidence(e){
- return hash('evidence',JSON.stringify([
+ // A retry may generate a different server timestamp/decisionId or be performed
+ // by the other co-owner. Bind replay to immutable payment intent instead.
+ return hash('payment-intent',JSON.stringify([
   e.requestId,e.applicationId,e.passId,e.paymentMethod,
-  e.providerReference,e.amount,e.confirmedAt,e.confirmedBy,e.decisionId
+  e.providerReference,e.amount
  ]));
 }
 /**
