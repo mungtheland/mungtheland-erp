@@ -18,6 +18,10 @@ const {createDevPaymentReviewService,createDevPaymentReviewHttpHandler}=require(
 const {createDevPaymentConfirmationDryRun}=require('./dev-payment-confirmation-dry-run');
 const {createDevPaymentConfirmationPreviewHttpHandler}=require('./dev-payment-confirmation-preview-http');
 const {createDevPaymentEvidenceEventReadiness}=require('./dev-payment-evidence-event-readiness');
+const {createDevErpMappingReadiness}=require('./dev-erp-mapping-readiness');
+const {createDevIntakeContractSourceReadiness}=require('./dev-intake-contract-source-readiness');
+const {createDevErpContractReview}=require('./dev-erp-contract-review');
+const {createDevErpContractHttpHandler}=require('./dev-erp-contract-http');
 const {createStaffArrivalService}=require('./staff-arrival');
 const {createStaffArrivalHttpHandler}=require('./staff-arrival-http');
 const {createStaffAttendanceService}=require('./staff-attendance');
@@ -134,6 +138,7 @@ async function main(){
  let handleDevIntakeLink=null;
  let handleDevPaymentReview=null;
  let handleDevPaymentConfirmationPreview=null;
+ let handleDevErpContractReadiness=null;
  if(process.env.MD_DEV_INTAKE_LINK_ENABLED==='enabled'){
   if(!authenticatePartnerPayment)throw Error('DEV intake link requires configured partner Firebase authentication');
   const privateDirectory=process.env.MD_DEV_INTAKE_LINK_DIRECTORY;
@@ -179,6 +184,18 @@ async function main(){
   });
   handleDevPaymentConfirmationPreview=createDevPaymentConfirmationPreviewHttpHandler({
    inspect:args=>confirmationPreview.inspect(args),
+   port:Number(process.env.PORT||8787)
+  });
+  // Separate DEV-only ERP/contract source inventory. An intake signature URL
+  // is never elevated to signed/approved status or usable payment evidence.
+  const erpContractReview=createDevErpContractReview({
+   reviewService,
+   erpMappingReader:createDevErpMappingReadiness({sheets}),
+   intakeContractReader:createDevIntakeContractSourceReadiness({sheets})
+  });
+  handleDevErpContractReadiness=createDevErpContractHttpHandler({
+   service:erpContractReview,authenticatePartnerPayment,
+   partnerSubjectIds:readPartnerSubjectIds(process.env),
    port:Number(process.env.PORT||8787)
   });
  }
@@ -263,6 +280,13 @@ async function main(){
   if(requestPath==='/api/dev/payment-confirmation/preview'){
    if(!handleDevPaymentConfirmationPreview){res.writeHead(404,{'Cache-Control':'no-store'});res.end();return;}
    void handleDevPaymentConfirmationPreview(req,res).catch(()=>{
+    if(!res.headersSent)res.writeHead(503,{'Cache-Control':'no-store'});
+    if(!res.writableEnded)res.end();
+   });return;
+  }
+  if(requestPath==='/api/dev/erp-contract/readiness'){
+   if(!handleDevErpContractReadiness){res.writeHead(404,{'Cache-Control':'no-store'});res.end();return;}
+   void handleDevErpContractReadiness(req,res).catch(()=>{
     if(!res.headersSent)res.writeHead(503,{'Cache-Control':'no-store'});
     if(!res.writableEnded)res.end();
    });return;
