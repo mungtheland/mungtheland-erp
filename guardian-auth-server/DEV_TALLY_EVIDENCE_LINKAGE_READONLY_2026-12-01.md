@@ -67,3 +67,40 @@ try {
   Remove-Item Env:MD_DEV_TALLY_API_KEY -ErrorAction SilentlyContinue
 }
 ~~~
+
+
+## Tally Questions GET 실패 진단 보완 — 2026-12-01
+
+사용자 PC에서 질문 조회 실행 시 `DEV_QUESTIONS_GET_NON_SUCCESS`가 출력되었으나 이전 코드에는 HTTP 응답 상태가 빠져 있어 원인을 판단할 수 없었다. 공식 Tally 개발 문서의 질문 조회 경로 `GET /forms/{formId}/questions`는 맞다. 실패 원인은 **확인되지 않았고** 키 재발급을 먼저 할 필요가 없다.
+
+- `dev-tally-questions-readonly.js`는 비-200 응답에서 HTTP 상태 번호만 진단에 반환하도록 수정. 400=BAD_REQUEST, 401=AUTH_INVALID, 403=ACCESS_FORBIDDEN, 404=FORM_NOT_FOUND, 429=RATE_LIMITED, 5xx=SERVER_ERROR. 비정상 응답 객체/200 빈 본문도 별도 분류.
+- 원본 HTTP 본문, Authorization header, API 키 또는 다른 양식의 목록/고객 제출 데이터는 **절대 출력하지 않음**.
+- `dev-tally-questions-readonly-check.js`의 출력 문구는 성공 오인을 막기 위해 `DEV_QUESTIONS_HTTP_DIAGNOSTIC_COMPLETE`로 변경.
+- `dev-tally-questions-readonly.test.js`에 인증 실패/권한/없는 양식/서버 오류/빈 응답/원문 비노출 회귀 테스트 **4개 추가**. 직전 사용자 확인 1017 PASS + 신규 4개 = **예상 1021개**. 전량 PASS는 사용자 PC에서 확인 필요.
+- 404면 저장된 웹훅 내부 formId와 Tally API의 formId가 다를 가능성 등을 **별도로 확인**할 것. 운영용 formId로 자동 재시도하거나 API를 통해 양식을 수정/복원하지 않는다.
+
+공식 문서: https://developers.tally.so/api-reference/endpoint/forms/questions/list , https://developers.tally.so/api-reference/introduction .
+
+PC에서 실행:
+~~~powershell
+cd "$HOME\mungtheland-contract-check"
+$changes = git status --porcelain
+if ($changes) { throw "작업 파일 변경으로 중단합니다." }
+git fetch origin feature/dev-contract-archive-design
+git switch --detach origin/feature/dev-contract-archive-design
+cd .\guardian-auth-server
+node --test .\dev-tally-questions-readonly.test.js
+npm.cmd test
+
+$secure = Read-Host "Tally API Key" -AsSecureString
+$p = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
+try {
+  $env:MD_DEV_TALLY_API_KEY = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($p)
+  node .\dev-tally-questions-readonly-check.js
+} finally {
+  [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($p)
+  Remove-Item Env:MD_DEV_TALLY_API_KEY -ErrorAction SilentlyContinue
+}
+~~~
+
+실제 진단 메시지의 **reason / httpStatus만** 공유하고 API 키·원본 요청/응답·서명 링크는 절대 공유하지 않는다. 새 인프라 생성·유료 기능 사용·운영 Tally 변경 없음.
