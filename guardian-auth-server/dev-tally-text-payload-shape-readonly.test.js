@@ -139,3 +139,30 @@ test('recursive circular synthetic input terminates and refuses API JSON catch',
  const r=inspect(f);safe(r);
  assert.equal(r.currentTextBlockStructureObserved,true);
 });
+
+
+test('Tally safeHTMLSchema appears as recognized payload key, never as values',()=>{
+ const form=fakeForm();
+ for(let i=0;i<16;i++){
+  form.blocks[i].payload={
+   safeHTMLSchema:[['PRIVATE_CONTRACT_CONTENT_'+i,[['tag','span']]]]
+  };
+ }
+ const r=inspect(form);safe(r);
+ assert.equal(r.textBlockCount,16);
+ assert.equal(r.payloadFieldPresence.safeHTMLSchema,16);
+ assert.equal(r.payloadRootKinds.object,16);
+ assert.equal(r.unknownPayloadFieldInstances,0);
+ assert.equal(r.knownNestedPathKinds['payload.safeHTMLSchema#array'],16);
+ assert.equal(r.knownNestedPathKinds['payload.safeHTMLSchema.item#array'],16);
+ assert.equal(r.htmlStringAnyDepthBlocks,0);
+ assert.equal(JSON.stringify(r).includes('PRIVATE_CONTRACT_CONTENT'),false);
+});
+test('safeHTMLSchema missing is not assumed present on other text blocks',()=>{
+ const form=fakeForm();
+ form.blocks[0].payload={safeHTMLSchema:[['PRIVATE_CONTRACT_CONTENT_0']]};
+ const r=inspect(form);safe(r);
+ assert.equal(r.payloadFieldPresence.safeHTMLSchema,1);
+ assert.equal(r.unknownPayloadFieldInstances,15);
+ assert.equal(r.currentFormContentVerified,false);
+});
