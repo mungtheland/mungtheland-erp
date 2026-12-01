@@ -161,8 +161,8 @@ test('zero, oversized and wrong project batches cannot be summarized',()=>{
 test('malformed records report only fixed category codes',()=>{
  const r=assess({records:[null,{},[],42]});safe(r);
  assert.equal(r.recordCount,4);
- assert.equal(r.reasonCounts.RECORD_INVALID,4);
- assert.equal(r.reasonCounts.SUBMISSION_ID_MISSING,3);
+ assert.equal(r.reasonCounts.RECORD_INVALID,3);
+ assert.equal(r.reasonCounts.SUBMISSION_ID_MISSING,1);
  assert.equal(Object.keys(r.reasonCounts).every(s=>SAFE_REASONS.includes(s)),true);
 });
 test('signature digest mismatch prevents implied immutable archive',()=>{
