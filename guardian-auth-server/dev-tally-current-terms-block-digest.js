@@ -56,33 +56,44 @@ function collectVisibleHtml(html){
  // Read tuple[0] ONLY. Never concatenate formatting attributes, URLs or
  // arbitrary objects into contract text. Keep it memory-only and heuristic.
 function safeHtmlSchemaVisibleText(schema){
- if(!Array.isArray(schema)||schema.length>3000)return null;
+ // Strict tuple parser: any unrecognized text structure is REJECTED rather
+ // than guessing at which strings are visible. Only a fixed ERROR CATEGORY
+ // is returned for diagnosis; no raw text, HTML, formatting or IDs.
+ const fail=reason=>({invalid:true,reason});
+ if(!Array.isArray(schema))return fail('ROOT_NOT_ARRAY');
+ if(schema.length>3000)return fail('ROOT_TOO_LONG');
  const runs=[],stats={nodes:0,innerContainers:0,nestedRunCount:0,
   maxDepth:0,chars:0};
- // A run is [visibleString, formattingArray?]; NEVER visit formatting
- // arrays after the first string. A container is an array of runs or
- // nested containers. The grammar is conservative and rejects objects.
+ let error=null;
+ function reject(reason){if(!error)error=reason;return false;}
  function visit(node,depth){
-  if(!Array.isArray(node)||depth>12||node.length>3000)return false;
-  if(++stats.nodes>12000)return false;
+  if(!Array.isArray(node))return reject('NODE_NOT_ARRAY');
+  if(depth>12)return reject('DEPTH_LIMIT');
+  if(node.length>3000)return reject('NODE_TOO_LONG');
+  if(++stats.nodes>12000)return reject('NODE_COUNT_LIMIT');
   stats.maxDepth=Math.max(stats.maxDepth,depth);
   if(node.length===0)return true;
   if(typeof node[0]==='string'){
-   if(node.length>3||node.slice(1).some(x=>x!==null&&!Array.isArray(x)))
-    return false;
+   if(node.length>3)return reject('RUN_TOO_MANY_MEMBERS');
+   if(node.slice(1).some(x=>x!==null&&!Array.isArray(x)))
+    return reject('RUN_HAS_NON_ARRAY_METADATA');
    const value=node[0];
-   if(value.length>100000||(stats.chars+=value.length)>500000)return false;
-   runs.push(value);
-   stats.nestedRunCount++;
-   return true; // explicitly skip formatting metadata at index >= 1
+   if(value.length>100000)return reject('RUN_TEXT_TOO_LONG');
+   if((stats.chars+=value.length)>500000)
+    return reject('TOTAL_TEXT_TOO_LONG');
+   runs.push(value);stats.nestedRunCount++;
+   return true; // MUST NOT inspect metadata values or formatting content.
   }
-  if(node.some(x=>!Array.isArray(x)))return false;
+  if(node.some(x=>!Array.isArray(x))){
+   // This category includes mixed objects/primitives. No object property
+   // name, value or string is emitted.
+   return reject('CONTAINER_HAS_NON_ARRAY_ITEM');
+  }
   stats.innerContainers++;
   for(const item of node)if(!visit(item,depth+1))return false;
   return true;
  }
- if(!visit(schema,0))return null;
- // Don't assume the returned strings correspond to what was published.
+ if(!visit(schema,0))return fail(error||'UNKNOWN_SHAPE');
  return Object.freeze({
   text:collectVisibleHtml(runs.join('')),
   runCount:stats.nestedRunCount,
@@ -101,7 +112,9 @@ function textCandidates(blocks){
   safeHtmlSchemaBlockCount:0,safeHtmlSchemaRunCount:0,
   safeHtmlSchemaTextCharacters:0,safeHtmlSchemaInvalidCount:0,
   safeHtmlSchemaTextBlockCount:0,safeHtmlSchemaTextBlockInvalidCount:0,
-  safeHtmlSchemaNestedContainerCount:0,safeHtmlSchemaMaxDepth:0
+  safeHtmlSchemaNestedContainerCount:0,safeHtmlSchemaMaxDepth:0,
+  safeHtmlSchemaInvalidReasons:{},
+  safeHtmlSchemaTextInvalidReasons:{}
  };
  // Only known, non-answer presentation block fields.
  const candidateTypes=new Set(['TEXT','FORM_TITLE','TITLE','LABEL',
@@ -114,9 +127,16 @@ function textCandidates(blocks){
   if(!payload||typeof payload!=='object'||Array.isArray(payload))continue;
   if(Object.prototype.hasOwnProperty.call(payload,'safeHTMLSchema')){
    const safe=safeHtmlSchemaVisibleText(payload.safeHTMLSchema);
-   if(!safe){
+   if(!safe||safe.invalid){
+    const reason=safe?.reason||'UNKNOWN_SHAPE';
     diagnostics.safeHtmlSchemaInvalidCount++;
-    if(block.type==='TEXT')diagnostics.safeHtmlSchemaTextBlockInvalidCount++;
+    diagnostics.safeHtmlSchemaInvalidReasons[reason]=
+     (diagnostics.safeHtmlSchemaInvalidReasons[reason]||0)+1;
+    if(block.type==='TEXT'){
+     diagnostics.safeHtmlSchemaTextBlockInvalidCount++;
+     diagnostics.safeHtmlSchemaTextInvalidReasons[reason]=
+      (diagnostics.safeHtmlSchemaTextInvalidReasons[reason]||0)+1;
+    }
    }else{
     // Count across eligible presentation blocks (TEXT + titles), and
     // separately count the TEXT-only subset to avoid 60 vs 16 confusion.
