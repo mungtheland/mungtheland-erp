@@ -96,6 +96,16 @@ test('untrusted result that claims approval or writes fails closed',async()=>{
   assert.equal(r.get().code,503);assert.equal(r.get().body.error,'DEV_ERP_CONTRACT_RESULT_UNVERIFIED');
  }
 });
+test('forged source reason text is not returned to browser',async()=>{
+ const f=fixture({result:{...success(),
+  erpMappingReason:'SECRET_INTERNAL_ERP',
+  contractSourceReason:'SECRET_SIGNATURE_TOKEN'}}),r=reply();
+ await f.handle(req(),r);
+ assert.equal(r.get().code,200);
+ assert.equal(r.get().body.erpMappingReason,null);
+ assert.equal(r.get().body.contractSourceReason,null);
+ assert.equal(JSON.stringify(r.get().body).includes('SECRET'),false);
+});
 test('source failure is generic with no sensitive details',async()=>{
  const f=fixture({throwRead:true}),r=reply();await f.handle(req(),r);
  assert.equal(r.get().code,503);
