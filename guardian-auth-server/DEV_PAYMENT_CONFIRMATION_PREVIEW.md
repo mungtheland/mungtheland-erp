@@ -78,6 +78,25 @@ node .\mungtheland-start-laptop-dev.js
 ```
 
 별도 PowerShell에서 `node .\dev-payment-review-http-smoke.js`를 실행한다. 종료 문구는 `DEV_PAYMENT_REVIEW_HTTP_SMOKE_PASS 17 checks; no writes`다.
+## DEV 계약서 원본 무결성 검증 준비 (2026-12-01)
+
+- 합성 테스트용 `admission-intake.js` 기본 계약 버전을 멍더랜드 이용계약서 **v1.1 / 2026-12-07 시행**으로 정합화했다. `admission-intake.test.js` 합성 계약 fixture도 v1.1로 업데이트했다. 실제 Tally나 기존 계약 건은 변경하지 않았다.
+- 실제 DEV 입소 신청 `o9JOLlM`의 서명 참조는 `storage.tally.so`의 PNG 링크다. 이 링크는 **서명 이미지 참조**이며, 서명자가 실제로 의사를 표시했다거나 이용계약 전문이 보존됐다는 독립 증빙이 아니다.
+- `dev-tally-signature-byte-readiness.js`: 고정된 DEV Google Sheet에서 입소 제출 ID 1건만 찾고, `AZ` 서명 참조가 HTTPS `storage.tally.so`의 허용된 이미지 URL인지 확인한다. 다른 호스트·리다이렉트·과대 파일을 차단한 상태로 **GET만** 수행한다. 이미지 바이트의 SHA-256을 측정하되 다운로드 결과를 파일이나 Google Sheets에 저장하지 않는다.
+- `dev-tally-signature-byte-audit.js`: DEV 프로젝트와 읽기 전용 Sheets OAuth에 한정된 노트북 CLI다. 주소·보호자명·서명 URL/이미지 원문은 출력하지 않는다. 실제 실행은 노트북에서 확인해야 하며, URL이 만료됐으면 안전하게 오류로 반환한다.
+- `dev-contract-original-integrity.js`: 추후 **별도의 서버 소유 불변 보관소**와 **독립적으로 승인·고정된 이용계약 전문 버전**이 마련되면 양쪽 SHA-256을 대조할 수 있는 검증 정책이다. 현재 실보관소/검증된 승인 기록 어댑터는 연결하지 않았으므로, 이 모듈은 단위 테스트만 가능한 상태다.
+- 해시가 일치하더라도 신원·동의 의미·보존 절차가 검증된 것은 아니므로 `contractSignedVerified:false`, `paymentEligible:false`, `passIssuable:false`, `writes:0`을 유지한다.
+
+```powershell
+cd "$HOME\mungtheland-dev\guardian-auth-server"
+git pull --ff-only origin feature/staff-attendance-desktop
+node --test .\admission-intake.test.js .\dev-contract-original-integrity.test.js .\dev-tally-signature-byte-readiness.test.js
+$env:GOOGLE_CLOUD_PROJECT = "mungtheland-guardian-test"
+node .\dev-tally-signature-byte-audit.js o9JOLlM
+```
+
+- 이 CLI가 `DEV_SIGNATURE_DIGEST_MEASURED_ONLY`를 출력하면 **서명 이미지 바이트를 읽어 해시만 측정한 것**이다. 계약 확정이나 결제 승인의 근거는 아니다.
+- 앞으로 필요한 증빙: 실제 계약 전문 v1.1 승인된 고정본, 원본 서명 이미지를 포함한 위탁 동의 시점의 묶음 자료, 검증된 제출 출처·서명자, 불변 보관의 저장 시각·무결성 증명, 신뢰할 수 있는 ERP 입소 승인 이벤트.
 ## 실제 확인 기능 구현 전 필수 과제
 
 1. 신뢰 가능한 ERP 입소 승인·서명계약·승인 가격·이용권 대상 조회. Tally 이름·전화번호나 사용자가 입력한 ERP ID로 자동 승인하지 않습니다.
