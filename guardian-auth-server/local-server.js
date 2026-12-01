@@ -14,6 +14,7 @@ const {createStaffAuthenticator}=require('./staff-authenticate');
 const {createPartnerPaymentAuthenticator,createFirebasePartnerAccountStore,readPartnerSubjectIds}=require('./partner-payment-authenticate');
 const {createPartnerPaymentAuthCheckHandler}=require('./partner-payment-auth-http');
 const {createDevIntakeLinkNodeRoute}=require('./tally-payment-intake-link-node-route');
+const {createDevPaymentReviewService,createDevPaymentReviewHttpHandler}=require('./dev-payment-review-list');
 const {createStaffArrivalService}=require('./staff-arrival');
 const {createStaffArrivalHttpHandler}=require('./staff-arrival-http');
 const {createStaffAttendanceService}=require('./staff-attendance');
@@ -128,6 +129,7 @@ async function main(){
  const handlePartnerPaymentAuthCheck=createPartnerPaymentAuthCheckHandler({authenticatePartnerPayment});
  // Explicit opt-in. Never starts with production credentials or missing owner allowlist.
  let handleDevIntakeLink=null;
+ let handleDevPaymentReview=null;
  if(process.env.MD_DEV_INTAKE_LINK_ENABLED==='enabled'){
   if(!authenticatePartnerPayment)throw Error('DEV intake link requires configured partner Firebase authentication');
   const privateDirectory=process.env.MD_DEV_INTAKE_LINK_DIRECTORY;
@@ -152,6 +154,14 @@ async function main(){
   handleDevIntakeLink=createDevIntakeLinkNodeRoute({
    privateDirectory,authenticatePartnerPayment,verifyIntakeSubmission,
    partnerSubjectIds:readPartnerSubjectIds(process.env)
+  });
+  // Read-only review: must be explicitly enabled with the DEV link store and
+  // existing co-owner Firebase authenticator. No payment/write endpoints.
+  const reviewService=createDevPaymentReviewService({sheets,directory:privateDirectory});
+  handleDevPaymentReview=createDevPaymentReviewHttpHandler({
+   service:reviewService,authenticatePartnerPayment,
+   partnerSubjectIds:readPartnerSubjectIds(process.env),
+   port:Number(process.env.PORT||8787)
   });
  }
  const staffArrival=createStaffArrivalService({sheets,bookingRepository});
@@ -213,6 +223,24 @@ async function main(){
     fs.createReadStream(path.join(__dirname,'partner-payment-login-flow.mjs')).pipe(res);return;
    }
    void handlePartnerPaymentAuthCheck(req,res).catch(()=>{if(!res.headersSent)res.writeHead(500,{'Cache-Control':'no-store'});res.end();});return;
+  }
+  if(requestPath==='/dev/payment-review'){
+   if(!handleDevPaymentReview){res.writeHead(404,{'Cache-Control':'no-store'});res.end();return;}
+   const expectedHosts=['localhost:'+port,'127.0.0.1:'+port];
+   if(!expectedHosts.includes(req.headers.host)||req.method!=='GET'){
+    res.writeHead(req.method==='GET'?403:405,{'Cache-Control':'no-store'});res.end();return;
+   }
+   res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store',
+    'X-Content-Type-Options':'nosniff',
+    'Content-Security-Policy':"default-src 'none'; script-src 'self' 'unsafe-inline' https://www.gstatic.com; connect-src 'self' https://*.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'"});
+   fs.createReadStream(path.join(__dirname,'dev-payment-review.html')).pipe(res);return;
+  }
+  if(requestPath==='/api/dev/payment-review/list'){
+   if(!handleDevPaymentReview){res.writeHead(404,{'Cache-Control':'no-store'});res.end();return;}
+   void handleDevPaymentReview(req,res).catch(()=>{
+    if(!res.headersSent)res.writeHead(503,{'Cache-Control':'no-store'});
+    if(!res.writableEnded)res.end();
+   });return;
   }
   if(['/dev/intake-links/issue','/dev/intake-links/inspect'].includes(requestPath)){
    if(!handleDevIntakeLink){res.writeHead(404,{'Cache-Control':'no-store'});res.end();return;}
