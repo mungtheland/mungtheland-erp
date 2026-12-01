@@ -42,3 +42,36 @@ npm.cmd test
 ```
 
 예상: 기존 846개 + 신규 9개 = **855개**. 실제 개발 서버/운영용 Tally/결제 승인 및 발급은 건드리지 않음.
+
+
+## 2026-12-01 현재 ADC 호출자·GCS 버킷 읽기 전용 감사 추가
+
+이번 단계 신규 코드:
+- `dev-tally-cloud-readonly-audit.js` 및 `.test.js`: 개발 프로젝트 `mungtheland-guardian-test`의 정확히 지정된 단일 GCS 버킷과 기존 Firestore 고정 문서를 조회하는 순수 오케스트레이션. 올바른 프로젝트·기본 Firestore DB·ADC 비밀키 파일 미사용·에뮬레이터 미사용 등 기존 `dev-webhook-firebase-readiness.js`의 환경 검사를 재사용.
+- `dev-tally-cloud-readonly-check.js`: 로컬에서 한 번 실행하는 진단 CLI. Firebase Admin SDK로 기존 고정 경로 `dev_tally_webhook_readiness_v1/connectivity-probe`를 **한 번 읽기**; googleapis의 Cloud Storage JSON API `buckets.get` 및 `buckets.testIamPermissions`만 사용함. 버킷을 생성·변경·목록 검색하지 않고 리소스 IAM 역할·서비스 계정을 부여·수정하지 않음.
+- 버킷 이름은 `MD_DEV_TALLY_RECEIPT_BUCKET` 환경변수에서, 검증 대상 Google Cloud 프로젝트 번호는 `MD_DEV_TALLY_PROJECT_NUMBER` 환경변수에서 **각각 독립적으로 입력받는다**. 둘 중 하나라도 설정되지 않았다면 GCS 접근을 하지 않고 `DEV_CLOUD_GCS_BUCKET_CONFIG_MISSING`을 보고. 운영 버킷명을 임의로 대입하거나 추측하지 말 것.
+- 버킷 이름 패턴: `mungtheland-dev-tally-receipts-*`. 메타데이터에서 이름·프로젝트 번호·uniform bucket-level access·public access prevention=enforced·잠긴 retention policy·최소 30일을 검사. **기술적 최소 30일은 계약 종료 후 법정 보관기간의 판단이 아니며**, 정책 잠금은 되돌리기 어려우므로 사전 승인 없이 생성/설정하지 않음.
+- `buckets.testIamPermissions`는 **현재 ADC 호출자**가 그 버킷에 가진 권한만 보고한다. `storage.objects.get/create` 존재 여부와 `storage.objects.delete/update`, `storage.buckets.update/delete/setIamPolicy` 등 과도할 수 있는 권한 관측 여부만 bool로 반환. 이는 Firestore에 쓰기 권한이 있다는 뜻도, 향후 별도 Cloud Run 웹훅 **서비스 계정**에 같은 권한이 있다는 뜻도 아님. 실제 쓰기·Secret Manager·IAM 정책 전체 검증 미진행.
+- 정상 검증 분기에서도 결과는 반드시 `status:DEPLOYMENT_BLOCKED`, `deploymentAllowed:false`, `runtimeServiceIdentityVerified:false`, `runtimeIamVerified:false`, `firestoreWriteVerified:false`, `gcsLiveWriteVerified:false`, `writes:0`.
+- 현재 **개발 전용 GCS receipt 버킷과 프로젝트 번호는 별도로 제공·검증된 적 없음**. 사용자 PC에서 지정하지 않은 상태로 실행하면 Firestore 읽기 여부만 확인하고 버킷 미설정으로 차단되는 것이 정상. 이 결과로 운영/DEV 버킷을 만들어서는 안 됨.
+- 점검에 외부 Cloud API **읽기 요청은 발생**할 수 있으며 소량의 과금이 있을 수 있다. 문서 조회나 IAM 권한 확인만 하며 개인정보·서명 원문·비밀키·버킷명·프로젝트 번호를 결과에 출력하지 않음.
+
+외부 참조: [Cloud Storage buckets.get](https://docs.cloud.google.com/storage/docs/json_api/v1/buckets/get), [buckets.testIamPermissions](https://docs.cloud.google.com/storage/docs/json_api/v1/buckets/testIamPermissions), [Firestore server IAM](https://firebase.google.com/docs/firestore/security/iam).
+
+Windows 격리 테스트 및 선택적 읽기 진단:
+
+```powershell
+cd "$HOME\mungtheland-contract-check"
+git status --short
+git fetch origin feature/dev-contract-archive-design
+git switch --detach origin/feature/dev-contract-archive-design
+cd .\guardian-auth-server
+node --test .\dev-tally-cloud-readonly-audit.test.js
+npm.cmd test
+$env:GOOGLE_CLOUD_PROJECT = "mungtheland-guardian-test"
+node .\dev-tally-cloud-readonly-check.js
+```
+
+예상 전체 테스트: 기존 932 + 신규 **14** = **946**. 버킷 환경변수 미설정 시 마지막 명령은 `DEV_CLOUD_GCS_BUCKET_CONFIG_MISSING`을 출력하면서도 `deploymentAllowed:false`를 유지해야 한다. `GOOGLE_APPLICATION_CREDENTIALS`나 서비스 계정 JSON 키를 새로 만들거나 입력하지 말 것.
+
+현재 권장 순서: (1) 소스 및 단위 테스트 (2) Firestore 읽기 전용 진단 (3) **별도로 승인된 DEV 버킷이 존재하는 경우에만** 독립적으로 검증한 이름과 프로젝트 번호를 지정한 IAM 메타데이터 조회 (4) 실제 Cloud Run 서비스 계정 권한·Secret Manager·실제 트랜잭션·버킷 보존정책·보호자 계약 원본 정책을 별도로 검증. 이 단계에서는 **어떤 리소스도 생성 또는 잠금하지 않는다**.
