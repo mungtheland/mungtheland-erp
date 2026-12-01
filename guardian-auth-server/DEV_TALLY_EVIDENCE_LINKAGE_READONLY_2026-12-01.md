@@ -158,3 +158,55 @@ try {
 새 테스트 사례 추가 없이 기존 테스트 1021개 대상의 소스만 보정. 별도 JS 테스트 점검 26 PASS, 0 FAIL(Windows에서 전체 Node 테스트 재실행 전). 사용자가 1021 PASS 재확인 후, 기존에 보관한 API 키로 질문 조회를 재시도할 수 있음. GitHub/Tally 운영용 문서·Google Sheets/Firestore/결제·이용권에 수정 없음.
 
 공식 API 안내: https://developers.tally.so/api-reference/endpoint/forms/list ; https://developers.tally.so/api-reference/endpoint/forms/questions/list .
+
+## 실제 DEV 현재 질문 8개 매핑 확보 및 제출별 원본 ID 대조 준비 — 2026-12-01
+
+사용자 PC에서 API 키로 `GET /forms/OQGrdk/questions` 요청에 성공. 결과 `DEV_CURRENT_QUESTIONS_OBSERVED_ONLY` / `questionCatalogObserved:true` / `questionIdsLinkedToCurrentForm:true` / 질문 45개 / 필수 8개 모두 인식 / 중복 0 / 잘못된 항목 0 / 누락 0.
+
+| 구분 | 현재 질문 ID | 현재 필드 UUID |
+|---|---|---|
+| contract | `vE2g4D` | `ba2a4aa9-5d40-443d-af30-319654107791` |
+| safety | `Kv0OLV` | `574d87eb-d367-4049-aa2e-bdd5d0ae10c4` |
+| disclosure | `Lv0VXp` | `8db83b9f-8b76-4719-a8cb-738aec477f13` |
+| emergency | `pRV5GB` | `a51d9d97-4183-492b-b047-397fac243f7e` |
+| privacy | `1DEOMl` | `5c060e7e-9f5e-44ea-b23d-3f5f8fa92d5b` |
+| marketing | `Mv5PLA` | `8e686e64-fc81-4e4a-ab78-189138154cb3` |
+| signature | `JX0GLR` | `474d178c-8817-4417-9f1b-572cd89c1c25` |
+| signerName | `gY4gL4` | `2dbf2b21-3f62-48ab-8dfb-e4df7f19a1a6` |
+
+위 정보는 API 반환된 **현재 폼 구조의 공개 비인증 식별자**이며, 2026-11-29 당시 양식 버전, Tally signed webhook의 `fields[].key`, 서명 원본 또는 계약 승인 증거로 간주하지 않는다.
+
+추가한 소스:
+- `dev-tally-current-question-pins.js` / `.test.js`: 이 8개 ID+UUID를 고정된 DEV 현재 상태로 기록하고, 다음 조회에서 모든 값이 그대로인지 엄격 비교. 다르면 자동 매핑/발급 금지.
+- `dev-tally-questions-readonly-check.js`: 기존 현재 질문 조회 결과에 `DEV_CURRENT_QUESTION_PINS_MATCH_READONLY` 여부도 함께 출력. `webhookFieldsMapped:false` 유지.
+- `dev-tally-rest-submission-ids-readonly.js` / `.test.js`: Tally REST의 **11월 29일 테스트 제출**만 한 페이지(최대 20건, 12건 예상) GET한 뒤 `responses[].questionId` 존재 여부와 중복/누락을 메모리에서 검사. 고객 정보와 `answer`, 서명 URL, PDF URL, API 키, 제출 ID 원문은 출력/저장하지 않음. 현재 질문 ID와 실제 제출 응답의 questionId 일치 여부만 검사.
+- `dev-tally-rest-submission-ids-readonly-check.js`: 일회성 GET CLI. 경로는 고정된 개발용 `OQGrdk`, `filter=completed`, 2026-11-29 한국시간 구간만. 운영용 `PRzER1` 조회 금지.
+
+정확한 REST 형식: Tally 공식 문서 https://developers.tally.so/api-reference/endpoint/forms/submissions/list 에 따르면 제출 레코드의 `responses[].questionId`로 현재 질문 ID와 대조 가능. 단, REST 조회 결과의 존재 여부는 HMAC 검증된 웹훅의 `fields[].key` 구조와 **다른 개념**이며, 서명 이미지는 다운로드하지 않는다.
+
+직전 사용자 PC 전체 1021 PASS 이후 새 합성 테스트 20개 추가. 전체 예상 1041개이며 실제 PC에서 npm.cmd test 통과를 다시 확인하기 전에는 PASS로 표시하지 않는다.
+
+### 로컬 실행 (키 채팅 공유 금지)
+
+```powershell
+cd "$HOME\mungtheland-contract-check"
+$changes = git status --porcelain
+if ($changes) { throw "Git 변경 파일이 있어 중단합니다." }
+git fetch origin feature/dev-contract-archive-design
+git switch --detach origin/feature/dev-contract-archive-design
+cd .\guardian-auth-server
+npm.cmd test
+
+$secure = Read-Host 'Tally API Key' -AsSecureString
+$p = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
+try {
+  $env:MD_DEV_TALLY_API_KEY = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($p)
+  node .\dev-tally-questions-readonly-check.js
+  node .\dev-tally-rest-submission-ids-readonly-check.js
+} finally {
+  [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($p)
+  Remove-Item Env:MD_DEV_TALLY_API_KEY -ErrorAction SilentlyContinue
+}
+```
+
+오류/누락/한 페이지 범위초과/날짜차이는 `NEEDS_REVIEW`와 사유만 표시하며 데이터 수정·고객 계약 승인·요금 부과·발급은 차단. 신규 인프라 비용 0원.
