@@ -585,3 +585,47 @@ try {
 ```
 
 출력이 원문이 아닌 키/형식 집계만 포함하더라도 고객 계약 체결 승인 근거는 아님. `contractSignedVerified:false`, `paymentEligible:false`, `passIssuable:false`, `deploymentAllowed:false` 유지.
+
+
+## 2026-12-01 실제 TEXT 블록 미확인 속성 16개의 구조 해석 보강
+
+사용자 PC에서 인증된 DEV GET /forms/OQGrdk의 TEXT 블록 실제 구조 집계:
+
+- `currentTextBlockStructureObserved:true`, `textBlockCount:16`, `invalidTextBlockCount:0`, `payloadRootKinds.object:16`.
+- `payloadFieldPresence:{}`, `unknownPayloadFieldInstances:16`, `knownNestedPathKinds:{}`. TEXT 16개 각 payload에 **인식하지 못한 속성 1개가 있다는 뜻**. 서명·제출 정보나 실제 계약서 내용의 부재를 뜻하지 않음.
+- 실제 양식 블록 150개의 SHA-256은 전날 검증과 동일. 제출 시각 12건 전부 2026-11-29 14:02 버전 기록 이후. Tally 게시 이력/제출 시 원문은 여전히 미검증.
+
+공식 Tally docs https://developers.tally.so/blocks-reference/text 는 payload.html을 예시로 주지만, 일부 실제 API 사례에 `payload.safeHTMLSchema`가 쓰이는 것으로 확인됨(참고: https://vanetools.com/skills/tally-64a1f2 및 https://academy.mobayilo.com/learn/web-development/debugging-third-party-apis). **이번 DEV 반환에서 해당 키가 실제 있는지는 재조회 전까지 가설**.
+
+DEV-only 소스 수정:
+
+- `dev-tally-text-payload-shape-readonly.js`: 비노출 허용 키 목록에 `safeHTMLSchema` 추가. 재조회 결과의 `payloadFieldPresence.safeHTMLSchema`와 `knownNestedPathKinds`를 원문 없이 출력.
+- `dev-tally-current-terms-block-digest.js`: 정적인 TEXT/TITLE/HEADING 페이로드의 `safeHTMLSchema` 배열을 `[visibleText, formatting]` 튜플로 제한적으로 해석하고 `visibleText`만 연결. 이때 태그/링크 속성/고객 응답 원문은 사용하지 않음. 조항 제1~8, 버전 1.0·1.1, 시행일 2026.12.07을 **참고 힌트**로만 판독. malformed/oversized schema면 인식 거부 및 무조건 fail-closed.
+- HTML 이외에 `safeHtmlSchemaBlockCount`, `safeHtmlSchemaRunCount`, `safeHtmlSchemaTextCharacters`, `safeHtmlSchemaInvalidCount` 비식별 집계 추가. 기존 SHA-256은 변경 없이 동일 계산(모든 폼 블록 기준).
+- 현재 계약 원문·출판/노출·웹훅 HMAC·서명 실계약 검증 상태는 계속 false, 실제 운영 승인/결제/이용권/배포 차단 유지.
+- 신규 회귀 테스트 6개, 기존 해당 두 모듈 합성 테스트 포함 **33개 V8 자체 점검 PASS 0 FAIL**. Windows 사용자 PC 전체 Node 테스트는 아직 실행 확인 전. 예상 전체 테스트는 1122개(이전 예상 1116+6, 아직 확정 아님).
+
+### 사용자 PC 재확인
+
+```powershell
+cd "$HOME\mungtheland-contract-check"
+$changes = git status --porcelain
+if ($changes) { throw 'Git 변경 파일이 있어 중단합니다.' }
+git fetch origin feature/dev-contract-archive-design
+git switch --detach origin/feature/dev-contract-archive-design
+cd .\guardian-auth-server
+node --test .\dev-tally-text-payload-shape-readonly.test.js .\dev-tally-current-terms-block-digest.test.js
+if ($LASTEXITCODE -ne 0) { throw '단위 테스트 실패로 중단합니다.' }
+$secure = Read-Host 'Tally API Key' -AsSecureString
+$ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
+try {
+  $env:MD_DEV_TALLY_API_KEY = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr)
+  node .\dev-tally-text-payload-shape-readonly-check.js
+  node .\dev-tally-current-terms-block-digest-check.js
+} finally {
+  [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr)
+  Remove-Item Env:MD_DEV_TALLY_API_KEY -ErrorAction SilentlyContinue
+}
+```
+
+결과에서 `safeHTMLSchema` 필드가 발견됐는지 확인 후 현재 약관 힌트 판독. 문구가 8조 모두 확인되더라도 2026-11-29 제출 12건의 계약 유효성/당시 표시 여부를 소급 승인하지 않음. 운영용 `PRzER1` 무수정·신규비용 0원.
