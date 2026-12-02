@@ -117,3 +117,44 @@ test('no files written by verify of nonexistent archive',async()=>{
   assert.deepEqual(await fs.readdir(root),[]);
  });
 });
+test('concurrent writes commit once and leave no staged files',()=>withinTemp(async root=>{
+ const input={root,fixtureId:ID};
+ const results=await Promise.all(Array.from({length:8},()=>write(input)));
+ assert.equal(results.filter(r=>r.reason==='DEV_SYNTHETIC_ARCHIVE_CREATED_TEST_ONLY').length,1);
+ assert.equal(results.filter(r=>r.reason==='DEV_SYNTHETIC_ARCHIVE_DUPLICATE').length,7);
+ assert.deepEqual(await fs.readdir(root),[ID]);
+}));
+
+test('recovery verifies a backup before restoring and never overwrites',()=>withinTemp(async backupRoot=>{
+ await withinTemp(async root=>{
+  const {restoreSyntheticLocalArchive:restore}=require('./dev-contract-synthetic-local-archive');
+  const input={root,backupRoot,fixtureId:ID};
+  assert.equal((await restore(input)).reason,'DEV_SYNTHETIC_BACKUP_UNVERIFIED');
+  await write({root:backupRoot,fixtureId:ID});
+  assert.equal((await restore(input)).syntheticFilesRereadAndMatched,true);
+  assert.equal((await restore(input)).reason,'DEV_SYNTHETIC_ARCHIVE_DUPLICATE');
+  const receipt=path.join(backupRoot,ID,'receipt.json');
+  const metadata=JSON.parse(await fs.readFile(receipt,'utf8'));
+  await fs.writeFile(receipt,JSON.stringify({...metadata,legalEvidence:true})+'\n');
+  assert.equal((await restore(input)).reason,'DEV_SYNTHETIC_BACKUP_UNVERIFIED');
+  assert.equal((await verify(input)).syntheticFilesRereadAndMatched,true);
+ });
+}));
+
+test('POSIX group/other access is rejected', {skip:process.platform==='win32'},()=>withinTemp(async root=>{
+ await fs.chmod(root,0o750);
+ assert.equal((await write({root,fixtureId:ID})).reason,'DEV_SYNTHETIC_ARCHIVE_ACCESS_UNSAFE');
+ await fs.chmod(root,0o700);
+ await write({root,fixtureId:ID});
+ await fs.chmod(path.join(root,ID,'receipt.json'),0o640);
+ assert.equal((await verify({root,fixtureId:ID})).reason,'DEV_SYNTHETIC_ARCHIVE_ACCESS_UNSAFE');
+}));
+
+test('synthetic retention is derived from termination date and explicit policy days',()=>{
+ const {planSyntheticContractRetention:plan}=require('./dev-contract-synthetic-local-archive');
+ const result=plan({terminationDate:'2028-02-28',retentionDays:2});
+ assert.equal(result.retainUntil,'2028-03-01');
+ assert.equal(result.automaticDeletionAllowed,false);
+ assert.equal(plan({terminationDate:'2028-02-30',retentionDays:2}).retainUntil,undefined);
+ assert.equal(plan({terminationDate:'2028-02-28'}).retainUntil,undefined);
+});

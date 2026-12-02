@@ -8,6 +8,14 @@ const ID=/^[A-Za-z0-9._:-]{1,160}$/;
 const VERSION=/^[0-9]+\.[0-9]+$/;
 const SHA=/^[a-f0-9]{64}$/;
 const MAX_TERMS_BYTES=256*1024;
+const seoulCalendar=new Intl.DateTimeFormat('en-CA',{
+ timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'
+});
+function seoulDay(timestamp){
+ const parts=Object.fromEntries(seoulCalendar.formatToParts(timestamp)
+  .map(({type,value})=>[type,value]));
+ return `${parts.year}-${parts.month}-${parts.day}`;
+}
 const KNOWN_VERSIONS=Object.freeze([
  Object.freeze({version:'1.0',origin:'DEV_PUBLIC_TALLY_OBSERVED',
   displayedEffectiveDate:'2026-12-07',approval:'NOT_VERIFIED',
@@ -82,7 +90,7 @@ function createDevContractTermsVersionRegistry({approvedTermsReader,submissionEv
    const submitted=utc(evidence.submittedAt);
    if(utc(pin.approvedAt)>submitted)
     return blocked('DEV_TERMS_PIN_POSTDATES_SUBMISSION');
-   const submissionDay=evidence.submittedAt.slice(0,10);
+   const submissionDay=seoulDay(submitted);
    if(submissionDay<pin.effectiveFrom||
       (pin.effectiveUntil&&submissionDay>=pin.effectiveUntil))
     return blocked('DEV_TERMS_OUTSIDE_VALIDITY_WINDOW');

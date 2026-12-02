@@ -9,7 +9,7 @@ const {
 
 const partners = ['PARTNER-SYNTH-A', 'PARTNER-SYNTH-B'];
 const principal = { verified: true, status: 'active', role: 'co-owner', subjectId: partners[0] };
-const application = { applicationId: 'SYNTH-APP-7001', status: 'APPROVED', approvedAmount: 48000 };
+const application = { applicationId: 'SYNTH-APP-7001', status: 'CONTRACTED', approvedAmount: 48000 };
 const request = {
   requestId: 'SYNTH-PAY-REQUEST-7001', applicationId: application.applicationId,
   passId: 'SYNTH-PASS-7001', paymentMethod: 'BANK_TRANSFER',
@@ -139,7 +139,7 @@ test('same request replay is idempotent; changed request or reused provider refe
 
 test('issuance is blocked before contract, without payment proof, on mismatched evidence, or without approved partner', () => {
   const evidence = plan().evidence;
-  assert.equal(evaluatePassIssuanceGate({ application, paymentEvidence: evidence,
+  assert.equal(evaluatePassIssuanceGate({ application: { ...application, status: 'APPROVED' }, paymentEvidence: evidence,
     passId: request.passId, partnerSubjectIds: partners }).reason, 'ADMISSION_NOT_CONTRACTED');
   const contracted = { ...application, status: 'CONTRACTED' };
   assert.equal(evaluatePassIssuanceGate({ application: contracted, passId: request.passId,
@@ -160,4 +160,13 @@ test('the evidence module has no persistence or external-service adapter', () =>
   const fs = require('node:fs');
   const source = fs.readFileSync(require.resolve('./partner-payment-security'), 'utf8');
   assert.doesNotMatch(source, /SpreadsheetApp|Firestore|UrlFetchApp|fetch\s*\(|appendRow|setValues|https?:\/\//);
+});
+
+test('admission approval alone cannot produce a payment confirmation plan',()=>{
+ const result=createPartnerPaymentConfirmationPlan({
+  authenticatedPrincipal:principal,partnerSubjectIds:partners,request,
+  application:{...application,status:'APPROVED'},existingEvidence:[]
+ });
+ assert.equal(result.reason,'SIGNED_CONTRACT_REQUIRED');
+ assert.equal(result.evidence,undefined);
 });

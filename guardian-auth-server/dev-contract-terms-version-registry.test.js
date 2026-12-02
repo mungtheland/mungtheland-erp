@@ -162,3 +162,18 @@ test('invalid intake ID and missing trusted adapters are rejected without reads'
  assert.throws(()=>make({approvedTermsReader:{kind:'TALLY_PUBLIC_FORM'}}),
   /DEV_TERMS_REGISTRY_TRUSTED_READERS_REQUIRED/);
 });
+
+test('effective and expiry days use KST midnight, including advance submissions',async()=>{
+ const pin={...examplePin(),effectiveFrom:'2026-12-07',effectiveUntil:'2026-12-08'};
+ for(const [submittedAt,reason] of [
+  ['2026-12-06T14:59:59.999Z','DEV_TERMS_OUTSIDE_VALIDITY_WINDOW'],
+  ['2026-12-06T15:00:00.000Z','DEV_TERMS_PIN_MATCH_ONLY'],
+  ['2026-12-07T14:59:59.999Z','DEV_TERMS_PIN_MATCH_ONLY'],
+  ['2026-12-07T15:00:00.000Z','DEV_TERMS_OUTSIDE_VALIDITY_WINDOW']
+ ]){
+  const {service}=setup({pin,evidence:{...exampleEvidence(),submittedAt}});
+  const result=await service.inspectSubmission(ID);
+  safe(result);
+  assert.equal(result.reason,reason);
+ }
+});

@@ -7,6 +7,9 @@ const { mdBuildPassIssuancePlan_ } = require('../src/PassIssuancePlan');
 const { createSyntheticPassIssuanceStore } = require('./synthetic-pass-issuance-store');
 const { createStaffAttendanceService } = require('./staff-attendance');
 const { createCheckInPassCoordinator } = require('./checkin-pass-coordinator');
+const { buildApprovedPricePlan, createPartnerPaymentConfirmationPlan, evaluatePassIssuanceGate } =
+  require('./partner-payment-security');
+const { createDevPaymentConfirmationDryRun } = require('./dev-payment-confirmation-dry-run');
 
 const catalog = { catalogVersion: 6, products: [{
   productId: 'SYNTH-PASS-8', productType: 'PASS', displayName: 'Synthetic 8 visit pass', totalUses: 8,
@@ -23,18 +26,18 @@ function admissionFixture(suffix) {
     authenticateSubmission: async (credential, payload) => credential === 'synthetic-source'
       ? {
           verified: true, channel: 'SYNTHETIC_FIXTURE', submissionId: payload.submissionId,
-          receivedAt: '2026-11-29T00:00:00.000Z', normalizedData: { guardianName: 'Synthetic Guardian', dogName: 'Synthetic Dog' },
+          receivedAt: '2026-12-07T00:00:00.000Z', normalizedData: { guardianName: 'Synthetic Guardian', dogName: 'Synthetic Dog' },
           requiredFieldStatus: 'SYNTHETIC_FIXTURE_COMPLETE',
-          contractEvidence: { accepted: true, version: '1.0', effectiveDate: '2026-12-07',
-            submittedAt: '2026-11-29T00:00:00.000Z', evidenceRef: `SYNTH-EVIDENCE-${suffix}`, source: 'SYNTHETIC_FIXTURE' },
-          privacyNoticeEvidence: { version: 'SYNTH-PRIVACY-1', presentedAt: '2026-11-29T00:00:00.000Z',
+          contractEvidence: { accepted: true, version: '1.1', effectiveDate: '2026-12-07',
+            submittedAt: '2026-12-07T00:00:00.000Z', evidenceRef: `SYNTH-EVIDENCE-${suffix}`, source: 'SYNTHETIC_FIXTURE' },
+          privacyNoticeEvidence: { version: 'SYNTH-PRIVACY-1', presentedAt: '2026-12-07T00:00:00.000Z',
             evidenceRef: `SYNTH-NOTICE-${suffix}`, acknowledgment: true },
           optionalConsents: { photoVideo: false, marketing: false }
         }
       : { verified: false },
     idFactory: () => `SYNTH-APP-${suffix}`,
-    now: () => '2026-11-29T00:00:01.000Z',
-    contractPolicy: { version: '1.0', effectiveDate: '2026-12-07', sourceVerification: 'SYNTHETIC_FIXTURE' }
+    now: () => '2026-12-07T00:00:01.000Z',
+    contractPolicy: { version: '1.1', effectiveDate: '2026-12-07', sourceVerification: 'SYNTHETIC_FIXTURE' }
   });
   return { workflow, repository };
 }
@@ -53,12 +56,12 @@ async function completeSyntheticAdmission(workflow, suffix) {
   return app;
 }
 
-function issuanceFixture(suffix, { paymentStatus = 'COMPLETED', approved = true } = {}) {
+function issuanceFixture(suffix, { paymentStatus = 'COMPLETED', approved = true, amount = 8000 } = {}) {
   const request = {
     requestId: `REQ-SYNTH-${suffix}`, productId: 'SYNTH-PASS-8', catalogVersion: 6,
     petId: `PET-SYNTH-${suffix}`, guardianId: `GUARDIAN-SYNTH-${suffix}`,
     paymentStatus, paymentReference: `PAY-SYNTH-${suffix}`, requestedUses: 8,
-    requestedStartDate: '2026-11-01', requestedExpiryDate: '2027-10-31', amount: 8000,
+    requestedStartDate: '2026-12-07', requestedExpiryDate: '2027-10-31', amount,
     sourceChannel: 'SYNTHETIC_TEST'
   };
   const verification = {
@@ -78,7 +81,7 @@ function attendanceFixture({ failFirstDeduction = false } = {}) {
   const bookings = new Map();
   const events = new Map();
   const bookingRepository = { findById: async id => bookings.get(id) || null };
-  const attendance = createStaffAttendanceService({ bookingRepository, clock: () => new Date('2026-11-29T01:00:00.000Z') });
+  const attendance = createStaffAttendanceService({ bookingRepository, clock: () => new Date('2026-12-07T01:00:00.000Z') });
   const consumed = new Map();
   const attempts = new Map();
   const passLedger = { consume: async ({ passId, bookingId }) => {
@@ -98,10 +101,10 @@ function attendanceFixture({ failFirstDeduction = false } = {}) {
   };
 }
 
-async function createIssuedPass(suffix, paymentStatus = 'COMPLETED') {
-  const fixture = issuanceFixture(suffix, { paymentStatus });
+async function createIssuedPass(suffix, paymentStatus = 'COMPLETED', amount = 8000) {
+  const fixture = issuanceFixture(suffix, { paymentStatus, amount });
   if (fixture.plan.validationStatus !== 'PLAN_ONLY') return { ...fixture, result: null, store: null };
-  const store = createSyntheticPassIssuanceStore({ clock: () => '2026-11-29T00:00:00.000Z' });
+  const store = createSyntheticPassIssuanceStore({ clock: () => '2026-12-07T00:00:00.000Z' });
   const result = await store.issue(fixture.plan, { guardianId: fixture.request.guardianId,
     sourceChannel: fixture.request.sourceChannel, auditReference: `SYNTH-AUDIT:${fixture.request.requestId}` });
   return { ...fixture, result, store };
@@ -109,12 +112,71 @@ async function createIssuedPass(suffix, paymentStatus = 'COMPLETED') {
 
 const principal = { role: 'staff', status: 'active', staffId: 'STAFF-SYNTH-001' };
 
-test('synthetic E2E 1: intake approval, contract, paid pass issuance, booking, check-in deduction, and check-out', async () => {
+test('synthetic E2E 1: intake, contract, approved discount, independent settlement, issuance, booking and attendance', async () => {
   const { workflow } = admissionFixture('001');
   const application = await completeSyntheticAdmission(workflow, '001');
   assert.equal(application.status, 'CONTRACTED');
 
-  const issued = await createIssuedPass('001');
+  const pricing = buildApprovedPricePlan({
+    catalogSnapshot: { productId: catalog.products[0].productId, catalogVersion: catalog.catalogVersion,
+      baseAmount: 10000, approvalStatus: 'APPROVED', source: 'SERVER_CATALOG' },
+    discounts: {
+      companionAdmission: { eligible: false, sourceStatus: 'SERVER_VERIFIED' },
+      multiDog: { eligible: false, sourceStatus: 'SERVER_VERIFIED' },
+      openHouse: { eligible: true, sourceStatus: 'SERVER_VERIFIED', staffApprovalStatus: 'APPROVED',
+        staffApprovalReference: 'SYNTH-DISCOUNT-001', eventAt: '2026-12-06T00:00:00Z' }
+    },
+    applicationAt: '2026-12-07T00:00:00Z'
+  });
+  assert.equal(pricing.status, 'PLAN_ONLY');
+  assert.equal(pricing.pricing.approvedAmount, 9500);
+
+  const owners = ['SYNTH-OWNER-001', 'SYNTH-OWNER-002'];
+  const partner = { verified: true, role: 'co-owner', status: 'active', subjectId: owners[0] };
+  const paymentApplication = { applicationId: application.applicationId,
+    status: application.status, approvedAmount: pricing.pricing.approvedAmount };
+  const app = { ...paymentApplication, source: 'TRUSTED_ERP',
+    paymentSubmissionId: 'SYNTH-PAY-SUB-001', intakeSubmissionId: 'SYNTH-SUB-001',
+    contractId: 'SYNTH-CONTRACT-001', passId: 'SYNTH-PASS-001', requestId: 'SYNTH-PAY-REQ-001' };
+  const settlement = {
+    source: 'TRUSTED_SETTLEMENT_PROOF', status: 'VERIFIED', verifiedByServer: true,
+    applicationId: app.applicationId, receiptId: 'SYNTH-RECEIPT-001',
+    verificationReference: 'SYNTH-VERIFY-001', paymentMethod: 'BANK_TRANSFER',
+    providerReference: 'PAY-SYNTH-001', amount: app.approvedAmount
+  };
+  const metadata = { now: () => '2026-12-07T00:00:00Z', decisionIdFactory: () => 'SYNTH-DECISION-001' };
+  let independentReceipt = null;
+  const review = createDevPaymentConfirmationDryRun({
+    ...metadata, partnerSubjectIds: owners, authenticate: async () => partner,
+    readLinkedPayments: async () => ({ environment: 'DEV', readOnly: true, writes: 0, rows: [{
+      paymentSubmissionId: app.paymentSubmissionId, intakeSubmissionId: app.intakeSubmissionId,
+      status: 'INTAKE_REFERENCE_FOUND', reason: 'VERIFIED_DEV_LINK', writes: 0, paymentEligible: false
+    }] }),
+    loadTrustedApplication: async () => app,
+    loadSignedContract: async () => ({ source: 'TRUSTED_ERP', status: 'SIGNED',
+      applicationId: app.applicationId, contractId: app.contractId, intakeSubmissionId: app.intakeSubmissionId }),
+    loadVerifiedSettlement: async () => independentReceipt,
+    loadPaymentHistory: async () => ({ source: 'TRUSTED_PAYMENT_LEDGER', completeness: 'COMPLETE',
+      applicationId: app.applicationId, events: [] })
+  });
+  const input = { idToken: 'synthetic-owner', paymentSubmissionId: app.paymentSubmissionId };
+  assert.equal((await review.inspect(input)).reason, 'INDEPENDENT_SETTLEMENT_VERIFICATION_REQUIRED');
+  independentReceipt = settlement;
+  const paymentReview = await review.inspect(input);
+  assert.equal(paymentReview.status, 'PLAN_ONLY');
+  assert.equal(paymentReview.passIssuable, false);
+
+  const request = { requestId: app.requestId, applicationId: app.applicationId, passId: app.passId,
+    paymentMethod: settlement.paymentMethod, providerReference: settlement.providerReference, amount: settlement.amount };
+  const partnerPlan = createPartnerPaymentConfirmationPlan({ ...metadata, authenticatedPrincipal: partner,
+    partnerSubjectIds: owners, application: paymentApplication, request });
+  assert.equal(partnerPlan.status, 'PLAN_ONLY');
+  assert.equal(evaluatePassIssuanceGate({ application: paymentApplication,
+    paymentEvidence: partnerPlan.evidence, passId: request.passId, partnerSubjectIds: owners }).status,
+    'ELIGIBLE_FOR_ISSUANCE_PREFLIGHT');
+
+  const issued = await createIssuedPass('001', 'COMPLETED', paymentReview.approvedAmount);
+  assert.equal(issued.request.paymentReference, request.providerReference);
   assert.equal(issued.plan.validationStatus, 'PLAN_ONLY');
   assert.equal(issued.result.status, 'COMMITTED');
   assert.equal(issued.store.inspect().passes.length, 1);

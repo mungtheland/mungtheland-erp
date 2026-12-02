@@ -23,7 +23,7 @@ function buildUniqueKeys(evidence){
   request:hash('request',evidence.requestId),
   application:hash('application',evidence.applicationId),
   pass:hash('pass',evidence.passId),
-  providerReference:hash('providerReference',evidence.paymentMethod+':'+evidence.providerReference)
+  providerReference:hash('providerReference',evidence.providerReference)
  });
 }
 function digestEvidence(e){

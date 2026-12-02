@@ -138,3 +138,13 @@ test('unique keys are hashes and never expose provider references',()=>{
  assert.equal(JSON.stringify(keys).includes(p.evidence.providerReference),false);
  assert.equal(new Set(Object.values(keys)).size,4);
 });
+
+test('the same provider reference cannot be reserved under another payment method',async()=>{
+ const f=fixture();
+ await f.service.simulate({environment:'DEV',policyPlan:policy()});
+ const second=policy({requestId:'DEV-REQUEST-0002',applicationId:'DEV-APPLICATION-002',
+  passId:'DEV-PASS-0002',paymentMethod:'CARD_TERMINAL'});
+ assert.equal((await f.service.simulate({environment:'DEV',policyPlan:second})).reason,
+  'DUPLICATE_PAYMENT_REFERENCE_OR_TARGET');
+ assert.equal(f.store.inspectCount(),1);
+});

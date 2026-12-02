@@ -1,17 +1,18 @@
 // One in-memory journey using production functions; no Google APIs or production data.
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
-const names=['고객·반려견관리','예약·등하원관리','이용권관리','_이용권변동이력','회계관리'];
+const names=['고객·반려견관리','예약·등하원관리','이용권관리','_이용권변동이력','_예약변경이력','회계관리'];
 const rows=new Map(names.map(n=>[n,[]]));
 const context={Date,Math,JSON,Number,String,Boolean,Object,Array,Error,isNaN,Logger:{log(){}},SpreadsheetApp:{flush(){}},
- Session:{getEffectiveUser:()=>({getEmail:()=> 'test-operator@example.invalid'})},
+ Session:{getEffectiveUser:()=>({getEmail:()=> 'test-operator@example.invalid'}),getActiveUser:()=>({getEmail:()=> 'test-operator@example.invalid'})},
  LockService:{getScriptLock:()=>({waitLock(){},releaseLock(){}})},
  Utilities:{formatDate:(d,tz,fmt)=>fmt==='yyyyMMdd'?new Date(d).toISOString().slice(0,10).replace(/-/g,''):fmt==='yyyy-MM-dd HH:mm:ss'?'2026-11-01 12:00:00':new Date(d).toISOString().slice(0,10),getUuid:()=>String(++seq).padStart(8,'0')+'-test'}};
 let seq=0;
 vm.createContext(context);
-for(const file of ['src/OperatorAudit.js','src/Code.js','src/Passes.js','src/AttendancePassPlan.js','src/PassAdjust.js','src/Accounting.js','src/Settlement.js'])vm.runInContext(fs.readFileSync(file,'utf8'),context,{filename:file});
+for(const file of ['src/OperatorAudit.js','src/Code.js','src/BookingChange.js','src/Passes.js','src/AttendancePassPlan.js','src/PassAdjust.js','src/Accounting.js','src/Settlement.js'])vm.runInContext(fs.readFileSync(file,'utf8'),context,{filename:file});
 // This in-memory fixture explicitly bypasses the live fail-closed partner-auth gate.
 context.mdPassOperationGate_=()=>({allowed:true,reason:'SYNTHETIC_FIXTURE_ONLY'});
 const headers={...JSON.parse(vm.runInContext('JSON.stringify(MD_SCHEMAS)',context)),
+ '_예약변경이력':JSON.parse(vm.runInContext('JSON.stringify(MD_BOOKING_AUDIT_HEADERS)',context)),
  '_이용권변동이력':['이력 ID','일시','유형','이용권 ID','예약 ID','증감','이전','이후','운영자','사유']};
 for(const name of names){if(!headers[name])throw Error('Missing schema '+name);rows.get(name).push(headers[name]);}
 function sheet(name){const data=rows.get(name);if(!data)throw Error('Unknown sheet '+name);return {
@@ -27,6 +28,7 @@ function sheet(name){const data=rows.get(name);if(!data)throw Error('Unknown she
  appendRow:r=>data.push(r),deleteRow:r=>data.splice(r-1,1)
 }};
 context.mdSheet_=sheet;
+context.mdBook_=()=>({getSheetByName:sheet});
 context.mdCheckSetup=()=>({ok:true});
 context.mdId_=p=>p+'-TEST-'+(++seq);
 context.mdFindById_=(s,id)=>{const data=s.getRange(1,1,s.getLastRow(),1).getValues();const i=data.findIndex((r,j)=>j>0&&r[0]===id);return i<0?-1:i+1;};
@@ -56,4 +58,21 @@ assert.equal(summary.owners['신송이'],25000);
 assert.equal(summary.owners['정소영'],25000);
 assert.equal(summary.previewOnly,true);
 assert.equal(rows.get('회계관리').length,2,'settlement preview must not write');
-console.log('PASS: isolated end-to-end dog > booking > check-in > manual pass > check-out > actual cash ledger > 50:50 preview');
+// A completed visit cannot be cancelled. Cancel a separate upcoming booking
+// before recording an independently approved, synthetic refund cash movement.
+assert.throws(()=>context.mdChangeBooking({bookingId:booking.bookingId,action:'취소'}),/등원 전/);
+const nextDay=new Date(Date.parse(today+'T00:00:00Z')+86400000).toISOString().slice(0,10);
+const future=context.mdCreateBooking({dogId:dog.dogId,date:nextDay});
+assert.equal(context.mdChangeBooking({bookingId:future.bookingId,action:'취소'}).status,'예약취소');
+assert.equal(context.mdBookingChangeHistory(future.bookingId).length,1);
+assert.equal(context.mdListPasses(dog.dogId)[0].remainingCount,2);
+assert.equal(rows.get('회계관리').length,2,'booking cancellation does not send or record a refund');
+const refund={type:'지출',category:'이용권 환불',description:'합성 증빙 대조 후 수동 환불 기록',date:today,
+ amount:20000,paymentMethod:'계좌이체',relatedId:txn.transactionId,requestId:'REQ-REFUNDTEST01'};
+const refundResult=context.mdAddAccountingEntry(refund);
+assert.equal(refundResult.automatic,false);
+assert.equal(context.mdAddAccountingEntry(refund).transactionId,refundResult.transactionId);
+assert.equal(context.mdAccountingSummary(today.slice(0,7)).totals.sales,60000);
+assert.equal(context.mdAccountingSummary(today.slice(0,7)).totals.costs,20000);
+assert.equal(rows.get('회계관리').length,3,'original sale and exactly one separate refund remain');
+console.log('PASS: isolated end-to-end dog > booking > check-in > manual pass > check-out > cash ledger > settlement preview > booking cancellation > manual refund record');

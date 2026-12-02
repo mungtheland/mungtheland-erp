@@ -184,7 +184,7 @@ test('payment preflight derives actor from verified token and reads application/
   const preflight = createPartnerPaymentConfirmationPreflight({
     authenticateToken: authenticate, partnerSubjectIds: partners,
     loadApplication: async id => { loaded.push(['application', id]); return {
-      applicationId: 'SYNTH-APP-8001', status: 'APPROVED', approvedAmount: 48000
+      applicationId: 'SYNTH-APP-8001', status: 'CONTRACTED', approvedAmount: 48000
     }; },
     loadEvidence: async id => { loaded.push(['evidence', id]); return []; },
     now: () => '2026-11-29T09:00:00.000Z',

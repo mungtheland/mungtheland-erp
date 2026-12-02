@@ -103,6 +103,7 @@ function createPartnerPaymentConfirmationPlan({
       application.applicationId !== request.applicationId ||
       !['APPROVED', 'CONTRACTED'].includes(application.status))
     return blocked('ADMISSION_NOT_APPROVED');
+  if (application.status !== 'CONTRACTED') return blocked('SIGNED_CONTRACT_REQUIRED');
   if (!Number.isSafeInteger(application.approvedAmount) || application.approvedAmount <= 0)
     return blocked('APPROVED_AMOUNT_UNVERIFIED');
   if (typeof request.requestId !== 'string' || !/^[A-Za-z0-9._:-]{8,120}$/.test(request.requestId) ||
