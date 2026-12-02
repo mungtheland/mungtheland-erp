@@ -44,7 +44,7 @@ function createV2IssuePreflight({mode,projectId,apiKey,authenticate,allowedSubje
   !allowedSubjectIds.every(validId)||new Set(allowedSubjectIds).size!==2)
   throw Error('V2_PREFLIGHT_NOT_CONFIGURED');
  const allowed=new Set(allowedSubjectIds);
- async function inspect({idToken}={}){
+ async function inspectPrivate({idToken}={}){
   if(typeof idToken!=='string'||!idToken||idToken.length>4096)
    return report('V2_CO_OWNER_REQUIRED',{getRequests:0});
   let principal;
@@ -66,11 +66,16 @@ function createV2IssuePreflight({mode,projectId,apiKey,authenticate,allowedSubje
   }
   const parsed=parseV2IssueBaseline({intakePage:pages[0],catalog:pages[1],paymentPage:pages[2]});
   if(!parsed.candidate)return safe(parsed.reason);
-  return report('V2_ISSUE_BASELINE_VERIFIED_ONLY',{
+  return {report:report('V2_ISSUE_BASELINE_VERIFIED_ONLY',{
    authenticatedCoOwnerVerified:true,issueBaselineVerified:true,getRequests:requests,
    intakeCompletedCount:1,paymentSubmissionCount:0,hiddenFieldCount:2
-  });
+  }),candidate:parsed.candidate};
  }
- return Object.freeze({inspect});
+ async function inspect(input){
+  const result=await inspectPrivate(input);
+  return result.report||result;
+ }
+ // Server-internal only. Never serialize inspectPrivate to an HTTP response.
+ return Object.freeze({inspect,inspectPrivate});
 }
 module.exports={PATHS,strictV2Get,createV2IssuePreflight};
