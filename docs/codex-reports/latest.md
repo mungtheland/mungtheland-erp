@@ -1,22 +1,19 @@
 # Codex work report
 
-- Step: launch-readiness-followup
-- Work time (KST): 2026-12-02T16:35:54.228+09:00
+- Step: minimum-opening
+- Work time (KST): 2026-12-02T16:41:07.373+09:00
 - Branch: codex/launch-readiness-2026-12-07
-- Implementation commit: aaf56c71fb4e8aa3742cb50d326ffb6068eeff73
+- Implementation commit: 2a16c210141419067ea6ebdb0d77831c615ba4e1
 - Implementation push: pushed
-- History: history/20261202T163554228-launch-readiness-followup-aaf56c71fb4e.md
+- History: history/20261202T164107373-minimum-opening-2a16c2101414.md
 
 ## Changed files
 
-- docs/launch-readiness-2026-12-07.md
-- guardian-auth-server/dev-payment-atomic-rehearsal.js
-- guardian-auth-server/dev-payment-synthetic-sqlite.js
-- guardian-auth-server/dev-payment-synthetic-sqlite.test.js
-- guardian-auth-server/dev-test-only-signature-original.js
-- guardian-auth-server/dev-test-only-signature-original.test.js
-- guardian-auth-server/firestore-pass-ledger.js
-- guardian-auth-server/firestore-pass-ledger.test.js
+- docs/minimum-opening-2026-12-07.md
+- guardian-auth-server/manual-opening-diary.js
+- guardian-auth-server/manual-opening-ledger.js
+- guardian-auth-server/manual-opening-review.js
+- guardian-auth-server/manual-opening-review.test.js
 - package.json
 
 ## Tests
@@ -25,20 +22,18 @@
 | --- | --- | ---: | ---: | ---: |
 | npm run check | executed | 1 | 0 | 0 |
 | npm run test:ci 전체 명령 | executed | 1 | 0 | 0 |
-| 가디언 서버 npm test | executed | 1331 | 0 | 0 |
-| 실제 Tally 원본 및 제출 시점 증거 | not run | 0 | 0 | 1 |
-| 실제 영속 발급 차감 및 운영 접근 권한 | not run | 0 | 0 | 1 |
-| Windows ACL | not run | 0 | 0 | 1 |
+| 가디언 서버 npm test | executed | 1334 | 0 | 0 |
+| 실제 운영 계정 및 데이터 연동 | not run | 0 | 0 | 1 |
+| Windows ACL 및 실제 백업 복원 | not run | 0 | 0 | 1 |
 
-- Totals: passed 1333, failed 0, not run 3
+- Totals: passed 1336, failed 0, not run 2
 
 ## Change summary
 
-- 기존 구현 및 보고서 커밋을 보존하고 최신 개발 브랜치 관찰 문서를 충돌 없이 통합했다.
-- 기존 TEST ONLY 응답 한 건의 보고를 반영하고 공급자 필드 매핑 없이 합성 서명 원본 판독을 검증했다.
-- 합성 SQLite 결제 예약의 재개방 및 중복 제약과 차감 체크인 이벤트의 연결 검사를 추가했다.
-- 기존 할인 규칙을 재사용한 수동 오픈 절차를 문서화했다.
-- 루트 CI는 TAP 사례 486건과 별도 검증 명령을 성공적으로 실행했다.
+- 공동사업자의 계약 사본 확인과 독립 결제 승인 기록을 제한된 SQLite 원장에 저장한다.
+- 알림장은 하원 후 직원이 공개하며 해당 보호자만 열람할 수 있다.
+- 기존 발급과 차감 차단을 유지했고 여덟 기능의 판정과 통합 체크리스트를 기록했다.
+- 루트 회귀 테스트는 TAP 사례 489건과 별도 검증 명령을 성공적으로 실행했다.
 
 ## Failure causes
 
@@ -46,10 +41,10 @@
 
 ## Remaining risks
 
-- 관찰 기록의 기존 응답 한 건에 대한 원본 다운로드와 역사적 리비전은 미검증이다.
-- 합성 SQLite와 격리 원장 검증만 완료했으며 실제 결제 및 이용권 발급과 차감 간 원자성은 확립되지 않았다.
+- 신규 기능의 운영 화면 및 실제 인증 포트는 연결하지 않았다.
+- 이용권 발급과 차감은 승인된 단일 운영 원장 연결 전까지 보류한다.
 
 ## Recommended next work
 
-- 별도 허가가 생기면 기존 TEST ONLY 응답 한 건의 증거를 읽기 전용으로 검증한다.
-- 확정된 운영 정책을 적용할 담당자와 승인된 수기 원장을 확인하고 미결 단계는 보류한다.
+- 개별 권한과 비공개 원장 및 보호자 열람을 승인된 격리 환경에서 검증한다.
+- 기존 승인 정책을 재사용하고 최소 운영 체크리스트에 따라 현장 담당자와 원장을 확인한다.
