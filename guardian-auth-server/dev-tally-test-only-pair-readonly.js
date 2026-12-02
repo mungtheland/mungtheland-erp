@@ -43,7 +43,8 @@ function validPage(page,formId){
  const s=page.submissions[0];
  if(!s||typeof s!=='object'||Array.isArray(s)||
    s.formId!==formId||s.isCompleted!==true||
-   !ID.test(s.id||'')||typeof s.submittedAt!=='string'||
+   typeof s.id!=='string'||!ID.test(s.id)||
+   /[^A-Za-z0-9_-]/.test(s.id)||typeof s.submittedAt!=='string'||
    !Array.isArray(s.responses)||s.responses.length>300)
   return {valid:false,reason:'TEST_PAIR_SUBMISSION_INVALID'};
  const time=Date.parse(s.submittedAt);
@@ -104,10 +105,21 @@ function inspectTestPair(intake, payment){
  if(r.length!==1)return safe('TEST_PAIR_HIDDEN_FIELD_RESPONSE_MISSING',{
   exactFieldResponseCount:r.length
  });
- if(typeof r[0].answer!=='string'||!ID.test(r[0].answer))
-  return safe('TEST_PAIR_REFERENCE_FORMAT_INVALID');
- if(r[0].answer!==a.submission.id)
-  return safe('TEST_PAIR_REFERENCE_MISMATCH');
+ // Observed REST answer: { [fields[0].title]: submissionId }.
+ // Accept exactly one own property with the already validated field title.
+ // Never scan arbitrary values, decode strings, trim or use formattedAnswer.
+ const answer=r[0].answer;
+ const details={...counts,exactFieldResponseCount:1};
+ if(!isObject(answer)||
+   Object.keys(answer).length!==1||
+   !Object.prototype.hasOwnProperty.call(answer,f.title))
+  return safe('TEST_PAIR_REFERENCE_FORMAT_INVALID',details);
+ const reference=answer[f.title];
+ if(typeof reference!=='string'||!ID.test(reference)||
+   /[^A-Za-z0-9_-]/.test(reference))
+  return safe('TEST_PAIR_REFERENCE_FORMAT_INVALID',details);
+ if(reference!==a.submission.id)
+  return safe('TEST_PAIR_REFERENCE_MISMATCH',details);
  return safe('TEST_PAIR_TALLY_SOURCE_REFERENCE_MATCHED',{
   intakeCompletedCount:1,paymentCompletedCount:1,
   ...counts,exactFieldResponseCount:1,

@@ -28,7 +28,7 @@ function payment(changes={},pageChanges={}){
   submittedAt:time,pdfUrl:'PRIVATE_PDF_URL',responses:[
    {id:'answer-test',formId:PAYMENT_FORM_ID,
     questionId:FIELD_QUESTION_ID,submissionId:PRIVATE_PAYMENT,
-    answer:PRIVATE_INTAKE,formattedAnswer:'PRIVATE_FORMATTED_ANSWER'},
+    answer:{[EXPECTED_FIELD_NAME]:PRIVATE_INTAKE}},
    {id:'answer-other',formId:PAYMENT_FORM_ID,
     questionId:OTHER_QUESTION_ID,submissionId:PRIVATE_PAYMENT,
     answer:'PRIVATE_PAYMENT_CHOICE'}
@@ -63,7 +63,7 @@ test('one original submission of each TEST form plus exact nested hidden title a
 });
 test('different reference is denied even though two submissions exist',()=>{
  const p=payment();
- p.submissions[0].responses[0].answer='WRONG_ID';
+ p.submissions[0].responses[0].answer={[EXPECTED_FIELD_NAME]:'WRONG_ID'};
  const r=inspect(intake(),p);safe(r);
  assert.equal(r.reason,'TEST_PAIR_REFERENCE_MISMATCH');
 });
@@ -120,7 +120,7 @@ test('payment must be submitted after intake on Dec 2 KST',()=>{
   payment({submittedAt:'2026-12-02T04:00:00.000Z'}));
  safe(r);assert.equal(r.reason,'TEST_PAIR_PAYMENT_PRECEDES_INTAKE');
 });
-test('answer must be a single exact matching ID, not objects/empty/trimming',()=>{
+test('answer must be a single named object, not scalar/array/empty/trimming',()=>{
  for(const ans of [null,{},[], '', ' PRIVATE_INTAKE_ID_TEST ',
   ['PRIVATE_INTAKE_ID_TEST']]){
   const p=payment();p.submissions[0].responses[0].answer=ans;
@@ -252,4 +252,67 @@ test('successful nested mapping reports counts but does not unlock approval',()=
  assert.equal(r.tallySourceReferenceMatched,true);
  assert.equal(r.erpApproved,false);
  assert.equal(r.newSpendKrw,0);
+});
+
+test('only the observed exact own field title is accepted',()=>{
+ for(const answer of [
+  PRIVATE_INTAKE,
+  {[FIELD_QUESTION_ID]:PRIVATE_INTAKE},
+  {'synthetic-hidden-field-uuid':PRIVATE_INTAKE},
+  {value:PRIVATE_INTAKE},
+  {testintakesubmissionid:PRIVATE_INTAKE},
+  {[EXPECTED_FIELD_NAME+' ']:PRIVATE_INTAKE},
+  JSON.stringify({[EXPECTED_FIELD_NAME]:PRIVATE_INTAKE}),
+  Object.create({[EXPECTED_FIELD_NAME]:PRIVATE_INTAKE})
+ ]){
+  const p=payment();p.submissions[0].responses[0].answer=answer;
+  const r=inspect(intake(),p);safe(r);
+  assert.equal(r.reason,'TEST_PAIR_REFERENCE_FORMAT_INVALID');
+  assert.equal(r.tallySourceReferenceMatched,false);
+ }
+});
+test('extra object keys are rejected even if expected value is correct',()=>{
+ const p=payment();
+ p.submissions[0].responses[0].answer={
+  [EXPECTED_FIELD_NAME]:PRIVATE_INTAKE,extra:PRIVATE_INTAKE
+ };
+ const r=inspect(intake(),p);safe(r);
+ assert.equal(r.reason,'TEST_PAIR_REFERENCE_FORMAT_INVALID');
+ assert.equal(r.tallySourceReferenceMatched,false);
+});
+test('named value must be an unmodified nonempty string ID',()=>{
+ for(const value of [null,undefined,123,true,[],[PRIVATE_INTAKE],
+  {value:PRIVATE_INTAKE},'',PRIVATE_INTAKE+'\n',' '+PRIVATE_INTAKE,
+  PRIVATE_INTAKE+' ','x'.repeat(161)]){
+  const p=payment();p.submissions[0].responses[0].answer={
+   [EXPECTED_FIELD_NAME]:value
+  };
+  const r=inspect(intake(),p);safe(r);
+  assert.equal(r.reason,'TEST_PAIR_REFERENCE_FORMAT_INVALID');
+  assert.equal(r.tallySourceReferenceMatched,false);
+ }
+});
+test('formattedAnswer cannot rescue missing or mismatched named answer',()=>{
+ for(const answer of [undefined,{[EXPECTED_FIELD_NAME]:'WRONG_ID'}]){
+  const p=payment();const x=p.submissions[0].responses[0];
+  x.answer=answer;x.formattedAnswer=PRIVATE_INTAKE;
+  const r=inspect(intake(),p);safe(r);
+  assert.equal(r.tallySourceReferenceMatched,false);
+ }
+});
+test('malformed submission IDs cannot be coerced or accept trailing newline',()=>{
+ for(const id of [123,[PRIVATE_INTAKE],PRIVATE_INTAKE+'\n']){
+  const r=inspect(intake({id}),payment());safe(r);
+  assert.equal(r.reason,'TEST_PAIR_INTAKE_TEST_PAIR_SUBMISSION_INVALID');
+  assert.equal(r.tallySourceReferenceMatched,false);
+ }
+});
+test('observed named object succeeds after JSON round trip with all gates closed',()=>{
+ const r=inspect(JSON.parse(JSON.stringify(intake())),
+  JSON.parse(JSON.stringify(payment())));safe(r);
+ assert.equal(r.tallySourceReferenceMatched,true);
+ assert.equal(r.referenceConsistencyOnly,true);
+ assert.equal(r.erpApproved,false);
+ assert.equal(r.newSpendKrw,0);
+ assert.equal(r.noRawSubmissionIdsOrAnswersReturned,true);
 });
