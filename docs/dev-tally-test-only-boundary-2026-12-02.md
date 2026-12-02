@@ -26,3 +26,43 @@
 - Tally 공식 서명 포함 PDF 출력: https://tally.so/help/create-a-pdf-from-form-responses
 
 **상태**: 이 문서는 실행 지시와 경계 검토 기록이며, Tally 복제·서명·제출·Google Sheets 쓰기 모두 **미실행**. 실제 신규 제출 여전히 0건.
+
+
+## 2026-12-02 TEST ONLY 양식 신규 제출 결과
+
+- 사용자가 Work에서 **복제본 `https://tally.so/r/2jNe8j`를 게시**하고 계약 동의·전자서명 대신 비구속 테스트 체크박스를 사용했다고 보고.
+- 테스트용 가상 보호자·반려견 이름에 `TEST-20261202` 표기, 사진·영상 홍보 `동의하지 않음`, 복제본 Tally Submissions 탭에서 **완료 응답 정확히 1건**을 사용자가 확인. 이는 현재 **사용자 Work 결과 보고**에 근거하며, Tally 인증 API의 독립 확인은 아직 진행하지 않음.
+- 사용자 보고에 따르면 원본 개발 양식 `OQGrdk`, 운영 양식 `PRzER1` 및 고객 신청 응답 수정·제출은 0건.
+- Google Sheets 연결 계정으로 원본 개발용 `시트1!A1:C50`을 다시 **읽기 전용 조회**: 제출 ID 12개, 고유 ID 12개, 날짜는 전부 2026-11-29. 복제본 테스트 제출이 원본 개발용 접수 대장에 **혼입되지 않았음**을 확인.
+
+### 신규 TEST ONLY 전용 API 카운트 진단
+
+- `guardian-auth-server/dev-tally-test-only-clone-readonly.js`: 정해진 `GET /forms/2jNe8j/submissions?page=1&limit=20&filter=completed&startDate=...&endDate=...`만 허용, **2026-12-02 KST** 필터에 정상 완료 응답 정확히 1건인지 확인. `hasMore`, ID 중복, 출처 양식 불일치, 잘못된 날짜, 불완전 제출은 FAIL-CLOSED.
+- `guardian-auth-server/dev-tally-test-only-clone-readonly-check.js`: 비밀키를 일시 환경 변수 `MD_DEV_TALLY_API_KEY`로만 전달, 원문 응답·고객 정보·토큰 URL·정확한 ID 및 내용 미출력. POST/PATCH/DELETE/저장 없음.
+- `guardian-auth-server/dev-tally-test-only-clone-readonly.test.js`: 합성 테스트 10건. GitHub 최신 버전 구문 PASS, V8 합성 실행 **10 PASS / 0 FAIL**. 실제 Tally API GET의 완료 건수 검증은 **사용자 PC 실행 전**.
+- 완결 제출 1건 확인만으로 테스트 사본의 법적 효력 여부·서명 삭제·마케팅 선택·원문 진정성·ERP 연계 여부를 독립 검증한 것으로 볼 수 없다. 모든 계약 승인·정산·이용권 발급 `false`.
+
+### Windows 읽기 전용 확인 명령
+
+```powershell
+cd "$HOME\mungtheland-contract-check"
+if (git status --porcelain) { throw 'Git 변경 파일이 있어 중단합니다.' }
+git fetch origin feature/dev-contract-archive-design
+if ($LASTEXITCODE -ne 0) { throw 'Git fetch 실패' }
+git switch --detach origin/feature/dev-contract-archive-design
+if ($LASTEXITCODE -ne 0) { throw 'Git 전환 실패' }
+cd .\guardian-auth-server
+node --test .\dev-tally-test-only-clone-readonly.test.js
+if ($LASTEXITCODE -ne 0) { throw '합성 테스트 실패' }
+$secure = Read-Host 'Tally API Key (숨김 입력)' -AsSecureString
+$ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
+try {
+  $env:MD_DEV_TALLY_API_KEY = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr)
+  node .\dev-tally-test-only-clone-readonly-check.js
+} finally {
+  [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr)
+  Remove-Item Env:MD_DEV_TALLY_API_KEY -ErrorAction SilentlyContinue
+}
+```
+
+복제본과 기존 `OQGrdk`는 서로 다른 폼 및 제출 ID를 사용한다. **복제본 테스트 1건을 원본 DEV 시트로 수동 복사하거나, 기존 입소 토큰 저장소에 발급하는 행위는 금지.** 다음 E2E 검증은 별도 격리 테스트 수신/토큰 저장 경로를 먼저 만든 후 진행.
