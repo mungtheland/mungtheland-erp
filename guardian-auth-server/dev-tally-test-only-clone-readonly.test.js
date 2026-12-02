@@ -131,5 +131,5 @@ test('clone count does not imply actual consent, signature or original DEV integ
  assert.equal(r.legalConsentRemovedIndependentlyVerified,false);
  assert.equal(r.marketingOptOutIndependentlyVerified,false);
  assert.equal(r.tokenIssuable,false);
- assert.equal(r.sampleIsLegallyBinding,false);
+ assert.equal(r.legalBindingNotAssessed,true);
 });
