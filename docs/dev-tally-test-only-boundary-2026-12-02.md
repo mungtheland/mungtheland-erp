@@ -88,3 +88,51 @@ try {
 4. 사본 결제 양식의 `intakeLinkToken` 또는 `testIntakeReference` Hidden field와 그 전달 방법을 확인한다. 실제 계약 발급 토큰과 **키·보관소·환경을 완전히 분리**한다.
 5. 테스트 데이터에는 `TEST-20261202` 가상 자료만 사용한다. 정확히 한 번의 가상 결제 제출 후 **두 TEST ONLY 사본 간** 1:1 연결을 검증한다.
 6. 개발용 실제 입소·결제 연동 및 이용권 발급은 여전히 **NO-GO**. 테스트 사본 E2E를 실제 계약 증명/정산 증명으로 승격하거나 원본 DEV 시트로 역기입하지 않는다.
+
+
+## 2026-12-02 TEST ONLY 입소-결제 서버 REST 참조 대조
+
+**사용자 Work 보고(단독 사실):** 별도 TEST ONLY 결제서 `https://tally.so/r/Vp50GJ` 1건 생성, 2026-12-02 결제 제출 1건, `testIntakeSubmissionId` 필드 값이 TEST ONLY 입소 `2jNe8j` 제출 ID와 일치함을 Tally UI에서 확인. 원본 DEV `OQGrdk`/`VpJWxM`, 운영 `PRzER1`, 구글 시트·웹훅·ERP 무수정, 가상 계좌이체 선택일 뿐 실제 입금 0원.
+
+### 구현한 안전한 읽기 전용 서버 검증기
+
+- `guardian-auth-server/dev-tally-test-only-pair-readonly.js`: Tally API `GET /forms/2jNe8j/submissions`, `GET /forms/Vp50GJ/submissions` **정확히 두 경로**; 두 응답 모두 2026-12-02 KST 완결 제출 1건, 고유한 유효 ID, 양식 ID 정확성, `hasMore=false`, 응답 questionId 중복/출처 불일치 차단, 결제 제출 시간 ≥ 입소 제출 시간 확인.
+- 결제 제출의 `questions[]`에서 title이 `testIntakeSubmissionId`인 유일한 질문 ID를 찾아 `responses[].questionId`와 연결하고, `answer`를 입소 제출의 `submission.id`와 바이트 수준 정확히 비교. 질문명이 변경되거나 hidden field가 questions 배열에 없으면 **FAIL CLOSED**. 항목명이 존재한다는 것만으로 진위 승인하지 않음.
+- `guardian-auth-server/dev-tally-test-only-pair-readonly-check.js`: Tally API key는 로컬 환경 변수만 사용. 원문 ID/응답/홍보 동의/서명/URL/로그 값 출력 없음. 쓰기 API, ERP, 원본 시트 접근 없음.
+- `guardian-auth-server/dev-tally-test-only-pair-readonly.test.js`: 14개 합성 테스트 모두 PASS, 세 파일 구문 검사 PASS (V8 isolated JS test harness). **실제 Windows Node 및 실제 Tally REST 쌍 조회는 미실행**.
+- 검증 성공 시에도 상태는 `NEEDS_REVIEW`, 사유 `TEST_PAIR_TALLY_SOURCE_REFERENCE_MATCHED`, `tallySourceReferenceMatched=true`. 이유는 서버가 Tally에 저장된 값 일치를 검증해도 URL의 가변 참조값이 서버 발급/서명된 것이 아니므로 권한·위조방지·재사용 차단의 증거가 되지 못하기 때문.
+
+### Windows 검증
+
+```powershell
+cd "$HOME\mungtheland-contract-check"
+if (git status --porcelain) { throw 'Git 변경 파일이 있어 중단합니다.' }
+git fetch origin feature/dev-contract-archive-design
+if ($LASTEXITCODE -ne 0) { throw 'Git fetch 실패' }
+git switch --detach origin/feature/dev-contract-archive-design
+if ($LASTEXITCODE -ne 0) { throw 'Git switch 실패' }
+cd .\guardian-auth-server
+node --test .\dev-tally-test-only-pair-readonly.test.js
+if ($LASTEXITCODE -ne 0) { throw '합성 테스트 실패' }
+$secure = Read-Host 'Tally API Key' -AsSecureString
+$ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
+try {
+  $env:MD_DEV_TALLY_API_KEY = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr)
+  node .\dev-tally-test-only-pair-readonly-check.js
+} finally {
+  [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr)
+  Remove-Item Env:MD_DEV_TALLY_API_KEY -ErrorAction SilentlyContinue
+}
+```
+
+### 예상 결과와 차단 조건
+
+- `TEST_PAIR_TALLY_SOURCE_REFERENCE_MATCHED` & `tallySourceReferenceMatched:true`: Tally API에서 원본 응답 2건을 독립 조회해 저장된 필드의 **일치**를 확인했음. 그래도 `referenceWasIssuedByServerVerified:false`, `referenceTamperProof:false`, `referenceReplayProtected:false`, `paymentEligible:false`.
+- `TEST_PAIR_HIDDEN_FIELD_NOT_UNIQUE` / `TEST_PAIR_HIDDEN_FIELD_RESPONSE_MISSING`: 질문명·ID 매핑 미검증. Tally UI로 정확한 복제본 질문 ID를 확인하기 전에는 질문명을 임의 추측하거나 결제 API 값을 다른 필드로 갈아끼우지 않음.
+- `TEST_PAIR_REFERENCE_MISMATCH`: 결제 양식이 다른 입소 ID를 참조. 소급 보정/발급 금지.
+- 상태에 상관없이 API 키, 원본 제출 ID, 고객정보, 결제 참조 토큰을 GitHub·채팅·로그에 유출하지 않음.
+
+### 출처
+
+- Tally 공식 API list submissions: https://developers.tally.so/api-reference/endpoint/forms/submissions/list
+- Tally 공식 API versioning/GET-only patterns: https://tally.so/help/api
