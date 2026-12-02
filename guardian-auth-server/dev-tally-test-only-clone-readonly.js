@@ -16,7 +16,7 @@ const safe=(reason,extra={})=>Object.freeze({
  sourceFormId:FORM_ID,projectId:PROJECT,
  readOnly:true,writes:0,newSpendKrw:0,productionFormUntouched:true,
  originalDevFormUntouched:true,originalDevSubmissionCountUnaffected:true,
- sampleIsLegallyBinding:false,signaturePresentVerified:false,
+ legalBindingNotAssessed:true,signaturePresentVerified:false,
  legalConsentRemovedIndependentlyVerified:false,
  marketingOptOutIndependentlyVerified:false,
  contractSignedVerified:false,erpApproved:false,paymentEligible:false,
