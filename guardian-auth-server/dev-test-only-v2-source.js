@@ -87,4 +87,27 @@ function inspectV2Candidate(input){
   sourceIntakeCount:1,sourcePaymentCount:1,hiddenFieldCount:2
  }:{});
 }
-module.exports={PAYMENT_FORM_ID,NAMES,parseV2Candidate,inspectV2Candidate};
+// Private pre-issuance input, based on the same strict metadata and intake parser.
+function parseV2IssueBaseline({catalog,intakePage,paymentPage}={}){
+ const a=submission(intakePage,INTAKE_FORM_ID);
+ if(!a||a.time<Date.parse('2026-12-01T15:00:00Z')||
+  a.time>=Date.parse('2026-12-02T15:00:00Z'))return {reason:'V2_INTAKE_SOURCE_INVALID'};
+ const current=parent(catalog?.questions);
+ if(!current)return {reason:'V2_HIDDEN_SCHEMA_INVALID'};
+ if(!obj(paymentPage)||paymentPage.page!==1||paymentPage.hasMore!==false||
+  !Array.isArray(paymentPage.submissions)||paymentPage.submissions.length!==0||
+  (paymentPage.total!==undefined&&paymentPage.total!==0))return {reason:'V2_EMPTY_BASELINE_UNVERIFIED'};
+ // Empty submissions endpoints may omit question metadata. If provided, verify it.
+ if(paymentPage.questions!==undefined&&
+  !(Array.isArray(paymentPage.questions)&&paymentPage.questions.length===0)){
+  const observed=parent(paymentPage.questions);
+  if(!observed||observed.questionId!==current.questionId||
+   current.uuids.some((x,i)=>x!==observed.uuids[i]))return {reason:'V2_SCHEMA_DRIFT'};
+ }
+ return {reason:'V2_ISSUE_BASELINE_PARSED',candidate:Object.freeze({
+  intakeSubmissionId:a.s.id,intakeSubmittedAtMs:a.time,
+  intakeFormId:INTAKE_FORM_ID,paymentFormId:PAYMENT_FORM_ID,
+  questionId:current.questionId,fieldUuids:Object.freeze([...current.uuids])
+ })};
+}
+module.exports={PAYMENT_FORM_ID,NAMES,parseV2Candidate,inspectV2Candidate,parseV2IssueBaseline};
