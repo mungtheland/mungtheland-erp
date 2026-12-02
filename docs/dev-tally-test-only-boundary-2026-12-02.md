@@ -66,3 +66,25 @@ try {
 ```
 
 복제본과 기존 `OQGrdk`는 서로 다른 폼 및 제출 ID를 사용한다. **복제본 테스트 1건을 원본 DEV 시트로 수동 복사하거나, 기존 입소 토큰 저장소에 발급하는 행위는 금지.** 다음 E2E 검증은 별도 격리 테스트 수신/토큰 저장 경로를 먼저 만든 후 진행.
+
+
+## 2026-12-02 실제 Tally API GET 독립 확인 PASS
+
+사용자가 Windows DEV PC에서 `node dev-tally-test-only-clone-readonly-check.js`을 실행해 보고한 **실제 API 응답**:
+
+- `reason: TEST_CLONE_ONE_COMPLETED_SUBMISSION_OBSERVED`
+- `cloneOneCompletedSubmissionApiVerified: true`
+- `sourceFormId: 2jNe8j`, `dayKst: 2026-12-02`
+- `expectedCompletedSubmissionCount: 1`, `observedPageCount: 1`, `acceptedUniqueInTargetDayCount: 1`, `invalidRecordCount: 0`, `hasMore: false`
+- `readOnly: true`, `writes: 0`, `newSpendKrw: 0`, `noResponseValuesOrIdentifiersOutput: true`
+- `status: NEEDS_REVIEW`는 설계된 **계약/결제 승인 거부 상태**이며 카운트 검사 실패가 아니다. 원본 DEV와 운영용은 오염시키지 않았음.
+- `signaturePresentVerified`, `legalConsentRemovedIndependentlyVerified`, `marketingOptOutIndependentlyVerified`, `contractSignedVerified` 모두 false. UI의 사본 계약 필드 수정은 사용자 Work 보고를 인용할 수는 있으나 Tally API 카운트만으로 독립 검증할 수 없음.
+
+### 다음의 실제 분리된 E2E 작업 범위
+
+1. 원본 개발 결제서 `VpJWxM`을 **운영 변경 없이 별도 TEST ONLY 사본**으로 복제한다. 사본 URL/ID를 고정하고 제목과 첫 블록에 '개발 테스트 전용 · 실제 결제·계약 아님' 표시.
+2. 사본에서 실제 입금 지시, 거래 완료 표현, 계약 서명, ERP 승인·이용권 발급 자동화를 제거하거나 비활성화한다. **실제 결제 제출이 아닌 가상 결제 검증용**임을 확인.
+3. 기존 원본 DEV 입소 12건 시트 및 원본 DEV 결제 `DEV_결제서_응답` 시트에 사본의 TEST 응답이 기록되지 않도록 연결을 분리한다.
+4. 사본 결제 양식의 `intakeLinkToken` 또는 `testIntakeReference` Hidden field와 그 전달 방법을 확인한다. 실제 계약 발급 토큰과 **키·보관소·환경을 완전히 분리**한다.
+5. 테스트 데이터에는 `TEST-20261202` 가상 자료만 사용한다. 정확히 한 번의 가상 결제 제출 후 **두 TEST ONLY 사본 간** 1:1 연결을 검증한다.
+6. 개발용 실제 입소·결제 연동 및 이용권 발급은 여전히 **NO-GO**. 테스트 사본 E2E를 실제 계약 증명/정산 증명으로 승격하거나 원본 DEV 시트로 역기입하지 않는다.
