@@ -11,6 +11,7 @@ const {TARGET_SERVICE_ACCOUNT,createFirebaseAdminImpersonatedCredential}=require
 const {createV2IssuePreflight}=require('./dev-test-only-v2-preflight');
 const {openV2LocalLedger}=require('./dev-test-only-v2-ledger');
 const {createV2Issuer}=require('./dev-test-only-v2-issuer');
+const {createV2Verifier,publicV2Verification}=require('./dev-test-only-v2-verifier');
 const PORT=8791;
 const safe=(reason,extra={})=>Object.freeze({status:'NEEDS_REVIEW',reason,environment:'DEV_TEST_ONLY',
  authenticatedCoOwnerVerified:false,issueBaselineVerified:false,storageAclVerified:false,
@@ -33,9 +34,10 @@ function validateConfig(env=process.env){
   throw Error('V2_API_KEY_REQUIRED');
  return {apiKey:key,issueEnabled:flag==='YES',allowedSubjectIds:readPartnerSubjectIds(env)};
 }
-function createV2Handler({port=PORT,preflight,issuer,ledger,issueEnabled=false,html}={}){
+function createV2Handler({port=PORT,preflight,issuer,verifier,ledger,issueEnabled=false,html}={}){
  if(typeof preflight?.inspect!=='function'||typeof issuer?.issue!=='function'||
-  typeof ledger?.inspect!=='function'||typeof issueEnabled!=='boolean'||typeof html!=='string')
+  typeof ledger?.inspect!=='function'||typeof issueEnabled!=='boolean'||typeof html!=='string'||
+  (issueEnabled&&typeof verifier?.verify!=='function'))
   throw Error('V2_HANDLER_CONFIGURATION_INVALID');
  const hosts=new Set(['localhost:'+port,'127.0.0.1:'+port]);
  let issuing=false;
@@ -64,7 +66,7 @@ function createV2Handler({port=PORT,preflight,issuer,ledger,issueEnabled=false,h
    res.writeHead(200,{...HEADERS,'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':CSP});
    res.end(html);return;
   }
-  if(!['/api/v2/preflight','/api/v2/issue'].includes(req.url))return deny(res,404,'V2_ROUTE_DENIED');
+  if(!['/api/v2/preflight','/api/v2/issue','/api/v2/verify'].includes(req.url))return deny(res,404,'V2_ROUTE_DENIED');
   if(req.method!=='POST')return deny(res,405,'V2_METHOD_DENIED');
   if(req.headers.origin!=='http://'+host||req.headers['sec-fetch-site']!=='same-origin')
    return deny(res,403,'V2_ORIGIN_DENIED');
@@ -86,6 +88,18 @@ function createV2Handler({port=PORT,preflight,issuer,ledger,issueEnabled=false,h
      authenticatedCoOwnerVerified:true,issueBaselineVerified:true,storageAclVerified:true,
      ledgerEmpty:empty,issueEnabled,getRequests:3,intakeCompletedCount:1,paymentSubmissionCount:0,hiddenFieldCount:2}));
    }catch(_){return deny(res,503,'V2_PREFLIGHT_UNAVAILABLE');}
+  }
+  if(req.url==='/api/v2/verify'){
+   if(Object.keys(data).length!==1||data.confirm!=='VERIFY_ONE_TEST_ONLY_SUBMISSION')
+    return deny(res,400,'V2_EXPLICIT_CONFIRMATION_REQUIRED');
+   if(typeof verifier?.verify!=='function')return deny(res,503,'V2_VERIFIER_UNAVAILABLE');
+   if(issuing)return deny(res,409,'V2_OPERATION_IN_PROGRESS');
+   issuing=true;
+   try{
+    const r=publicV2Verification(await verifier.verify({idToken:match[1]}));
+    return send(res,r.localTokenConsumed?200:r.reason==='V2_CO_OWNER_REQUIRED'?403:409,r);
+   }catch(_){return send(res,503,publicV2Verification({reason:'V2_CONSUME_OUTCOME_UNKNOWN',localWriteConfirmed:null}));}
+   finally{issuing=false;}
   }
   if(Object.keys(data).length!==1||data.confirm!=='ISSUE_ONE_TEST_ONLY_TOKEN')
    return deny(res,400,'V2_EXPLICIT_CONFIRMATION_REQUIRED');
@@ -129,7 +143,9 @@ async function main(){
    apiKey:config.apiKey,authenticate,allowedSubjectIds:config.allowedSubjectIds});
   const issuer=createV2Issuer({mode:'DEV_TEST_ONLY_LOCAL',projectId:PROJECT,apiKey:config.apiKey,
    authenticate,allowedSubjectIds:config.allowedSubjectIds,ledger});
-  const handle=createV2Handler({preflight,issuer,ledger,issueEnabled:config.issueEnabled,
+  const verifier=createV2Verifier({mode:'DEV_TEST_ONLY_LOCAL',projectId:PROJECT,apiKey:config.apiKey,
+   authenticate,allowedSubjectIds:config.allowedSubjectIds,ledger});
+  const handle=createV2Handler({preflight,issuer,verifier,ledger,issueEnabled:config.issueEnabled,
    html:fs.readFileSync(path.join(__dirname,'dev-test-only-v2-login.html'),'utf8')});
   server=http.createServer((req,res)=>{void handle(req,res).catch(()=>{
    if(!res.headersSent)res.writeHead(500,HEADERS);if(!res.writableEnded)res.end();

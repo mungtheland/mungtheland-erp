@@ -48,17 +48,19 @@ function createLedgerCore(db,{initialize=false,guard=()=>{}}={}){
     return 'RESERVED';
    });
   },
-  consume({tokenKey,intakeKey,schemaKey,paymentKey,submittedAt,now}={}){
+  consume({tokenKey,intakeKey,schemaKey,paymentKey,submittedAt,now,clock}={}){
    if(![tokenKey,intakeKey,schemaKey,paymentKey].every(hash)||
-      !Number.isSafeInteger(submittedAt)||!Number.isSafeInteger(now))throw Error('V2_CONSUME_INVALID');
+      !Number.isSafeInteger(submittedAt)||!Number.isSafeInteger(now)||
+      (clock!==undefined&&typeof clock!=='function'))throw Error('V2_CONSUME_INVALID');
    return tx(()=>{
     const row=read.get();
     if(!row||row.token_key!==tokenKey)return 'TOKEN_NOT_ISSUED';
     if(row.intake_key!==intakeKey||row.schema_key!==schemaKey)return 'TOKEN_BINDING_MISMATCH';
     if(!validRecord({tokenKey:row.token_key,intakeKey:row.intake_key,schemaKey:row.schema_key,issuedAt:row.issued_at,expiresAt:row.expires_at}))return 'TOKEN_RECORD_INVALID';
     if(row.payment_key!==null)return 'TOKEN_REPLAY_BLOCKED';
-    if(now<row.issued_at||submittedAt<row.issued_at||submittedAt>now)return 'PAYMENT_TIME_INVALID';
-    if(now>=row.expires_at||submittedAt>=row.expires_at)return 'TOKEN_EXPIRED';
+    const checkedAt=clock===undefined?now:clock();
+    if(!Number.isSafeInteger(checkedAt)||checkedAt<now||checkedAt<row.issued_at||submittedAt<row.issued_at||submittedAt>checkedAt)return 'PAYMENT_TIME_INVALID';
+    if(checkedAt>=row.expires_at||submittedAt>=row.expires_at)return 'TOKEN_EXPIRED';
     if(update.run(paymentKey).changes!==1)throw Error('V2_CONSUME_UNCONFIRMED');
     return 'CONSUMED';
    });

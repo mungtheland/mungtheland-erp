@@ -77,7 +77,8 @@ function parseV2Candidate({catalog,intakePage,paymentPage}={}){
  return {reason:'V2_CANDIDATE_PARSED',candidate:Object.freeze({
   environment:'DEV_TEST_ONLY',formId:PAYMENT_FORM_ID,submissionId:b.s.id,
   isCompleted:true,submittedAtMs:b.time,intakeSubmissionId:a.s.id,
-  linkToken:answer[NAMES[1]]
+  linkToken:answer[NAMES[1]],questionId:current.questionId,
+  fieldUuids:Object.freeze([...current.uuids])
  })};
 }
 function inspectV2Candidate(input){

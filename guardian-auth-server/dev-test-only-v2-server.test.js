@@ -7,6 +7,7 @@ function setup(options={}){
  let checks=0,issues=0,reads=0;
  const handler=create({html:'test page',preflight:{inspect:async()=>{checks++;return {authenticatedCoOwnerVerified:true,issueBaselineVerified:true};}},
  issuer:{issue:async()=>{issues++;return {report:{tokenIssued:true,localWriteConfirmed:true},privateLaunchUrl:URL};}},
+ verifier:{verify:async()=>({reason:'V2_LEDGER_NOT_RESERVED',authenticatedCoOwnerVerified:true})},
  ledger:{inspect:()=>{reads++;return {reserved:false,consumed:false};}},...options});
  async function request(url='/api/v2/preflight',body={},changes={}){
   const content=JSON.stringify(body);const req=Readable.from([Buffer.from(content)]);
@@ -80,4 +81,21 @@ test('project override, emulator and invalid opt-in rejected at startup',()=>{
  for(const extra of [{GOOGLE_CLOUD_PROJECT:'prod'},{FIREBASE_AUTH_EMULATOR_HOST:'localhost:9099'},
  {NODE_TLS_REJECT_UNAUTHORIZED:'0'},{MD_TEST_ONLY_V2_ISSUE_ENABLED:'true'}])
   assert.throws(()=>validateConfig({...env,...extra}));
+});
+
+test('verification requires exact confirmation, stays available with issuance locked and redacts private values',async()=>{
+ let verifications=0;
+ const s=setup({verifier:{verify:async()=>{verifications++;return {reason:'V2_TOKEN_CONSUMED_TEST_ONLY',
+  authenticatedCoOwnerVerified:true,localTokenConsumed:true,localWriteConfirmed:true,
+  privateLaunchUrl:URL,token:TOKEN,paymentEligible:true,deploymentAllowed:true};}}});
+ assert.equal((await s.request('/api/v2/verify',{})).status,400);
+ assert.equal((await s.request('/api/v2/verify',{confirm:'VERIFY_ONE_TEST_ONLY_SUBMISSION',token:TOKEN})).status,400);
+ assert.equal(verifications,0);
+ const r=await s.request('/api/v2/verify',{confirm:'VERIFY_ONE_TEST_ONLY_SUBMISSION'});
+ assert.equal(r.status,200);assert.equal(verifications,1);assert.equal(r.body.localTokenConsumed,true);
+ assert.equal(r.body.paymentEligible,false);assert.equal(r.body.deploymentAllowed,false);
+ assert.equal(JSON.stringify(r.body).includes(TOKEN),false);assert.equal(JSON.stringify(r.body).includes(PRIVATE),false);
+});
+test('enabled issue handler refuses missing verification service',()=>{
+ assert.throws(()=>setup({issueEnabled:true,verifier:null}),/V2_HANDLER_CONFIGURATION_INVALID/);
 });
