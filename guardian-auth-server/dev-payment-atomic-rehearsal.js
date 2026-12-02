@@ -1,5 +1,5 @@
 'use strict';
-// DEV-only in-memory atomic settlement rehearsal.
+// DEV-only atomic settlement rehearsal.
 // NOT a payment writer, not a bank/card verifier and never a pass issuer.
 // This module contains no Google/Firestore/Sheets or HTTP write adapters.
 const {createHash}=require('node:crypto');
@@ -62,7 +62,7 @@ function createInMemoryDevPaymentAtomicStore(){
   inspectCount(){return records.size;}});
 }
 function createDevPaymentAtomicRehearsal({projectId,store}={}){
- if(projectId!==PROJECT||store?.kind!=='IN_MEMORY_DEV_SIMULATION'||
+ if(projectId!==PROJECT||!['IN_MEMORY_DEV_SIMULATION','SQLITE_DEV_SIMULATION'].includes(store?.kind)||
   typeof store.reserve!=='function')throw Error('DEV_SIMULATION_STORE_REQUIRED');
  return Object.freeze({async simulate({environment,policyPlan}={}){
   if(environment!=='DEV')return blocked('DEV_ONLY');

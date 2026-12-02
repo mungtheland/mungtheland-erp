@@ -40,3 +40,18 @@ test('no attendance refuses deduction',async()=>{const {ledger,docs}=setup();doc
 test('pass owner mismatch refuses deduction',async()=>{const {ledger}=setup();await assert.rejects(()=>ledger.consume({passId,bookingId:id,customerId:'CUS-TEST-002'}),/owner mismatch/);});
 test('non-test pass IDs rejected',async()=>{const {ledger}=setup();await assert.rejects(()=>ledger.consume({passId:'PASS-PRODUCTION',bookingId:id,customerId}),/Invalid test/);});
 test('wrong project rejected',()=>assert.throws(()=>createIsolatedPassLedger({db:{projectId:'other'},projectId:'other'}),/Isolated/));
+
+test('missing or changed check-in event identity blocks deduction or replay for reconciliation',async()=>{
+ const {ledger,docs}=setup();
+ const input={passId,bookingId:id,customerId};
+ const attendanceKey='attendance_test_v1/'+id;
+ const record=docs.get(attendanceKey);
+ docs.set(attendanceKey,{...record,events:[{...record.events[0],eventId:''}]});
+ await assert.rejects(()=>ledger.consume(input),/No valid check-in/);
+ assert.equal(docs.get('pass_ledger_test_v1/'+passId).remaining,8);
+ docs.set(attendanceKey,record);
+ await ledger.consume(input);
+ docs.set(attendanceKey,{...record,events:[{...record.events[0],eventId:'EVT-2'}]});
+ await assert.rejects(()=>ledger.consume(input),/evidence mismatch/);
+ assert.equal(docs.get('pass_ledger_test_v1/'+passId).remaining,7);
+});

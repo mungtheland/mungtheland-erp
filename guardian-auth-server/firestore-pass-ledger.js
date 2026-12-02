@@ -24,17 +24,21 @@ function createIsolatedPassLedger({db,projectId}){
    if(!passSnap.exists)throw Error('Test pass not initialized');
    const pass=passSnap.data();checkPass(pass);
    if(pass.customerId!==customerId)throw Error('Pass owner mismatch');
+   const record=attendanceSnap.exists?attendanceSnap.data():null;
+   const checkIn=Array.isArray(record?.events)?record.events[0]:null;
+   if(record?.bookingId!==bookingId||!['등원 중','하원 완료'].includes(record.state)||
+      checkIn?.action!=='check-in'||checkIn.bookingId!==bookingId||
+      typeof checkIn.eventId!=='string'||!checkIn.eventId.trim())
+    throw Error(attendanceSnap.exists?'No valid check-in':'No committed check-in');
    if(consumeSnap.exists){
     const prior=consumeSnap.data();
     if(prior.bookingId!==bookingId||prior.passId!==passId||prior.customerId!==customerId)throw Error('Booking already consumed with different pass');
+    if(prior.checkInEventId!==checkIn.eventId)throw Error('Booking consumption check-in evidence mismatch');
     return {bookingId,passId,remaining:pass.remaining,consumed:false,alreadyConsumed:true};
    }
-   if(!attendanceSnap.exists)throw Error('No committed check-in');
-   const record=attendanceSnap.data();
-   if(record.bookingId!==bookingId||!['등원 중','하원 완료'].includes(record.state)||!Array.isArray(record.events)||record.events[0]?.action!=='check-in'||record.events[0]?.bookingId!==bookingId)throw Error('No valid check-in');
    if(pass.remaining===0)throw Error('Insufficient pass balance');
    tx.update(passRef,{remaining:pass.remaining-1});
-   tx.create(consumeRef,{bookingId,passId,customerId,checkInEventId:record.events[0].eventId,consumedAt:new Date().toISOString()});
+   tx.create(consumeRef,{bookingId,passId,customerId,checkInEventId:checkIn.eventId,consumedAt:new Date().toISOString()});
    return {bookingId,passId,remaining:pass.remaining-1,consumed:true,alreadyConsumed:false};
   });
  }
