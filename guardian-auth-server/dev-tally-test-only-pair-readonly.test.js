@@ -20,7 +20,9 @@ function intake(changes={}){
 }
 function payment(changes={},pageChanges={}){
  return {page:1,hasMore:false,questions:[{
-  id:FIELD_QUESTION_ID,title:EXPECTED_FIELD_NAME,formId:PAYMENT_FORM_ID
+  id:FIELD_QUESTION_ID,title:null,type:'HIDDEN_FIELDS',isDeleted:false,
+  formId:PAYMENT_FORM_ID,fields:[{uuid:'synthetic-hidden-field-uuid',
+   title:EXPECTED_FIELD_NAME}]
  }],submissions:[{
   id:PRIVATE_PAYMENT,formId:PAYMENT_FORM_ID,isCompleted:true,
   submittedAt:time,pdfUrl:'PRIVATE_PDF_URL',responses:[
@@ -51,7 +53,7 @@ function safe(r){
   assert.equal(out.includes(secret),false);
  }
 }
-test('one original submission of each TEST form plus exact hidden title and answer match',()=>{
+test('one original submission of each TEST form plus exact nested hidden title and answer match',()=>{
  const r=inspect(intake(),payment());safe(r);
  assert.equal(r.reason,'TEST_PAIR_TALLY_SOURCE_REFERENCE_MATCHED');
  assert.equal(r.tallySourceReferenceMatched,true);
@@ -75,10 +77,12 @@ test('absent hidden field answer or absent metadata fails closed',()=>{
 });
 test('multiple same-title field definitions cannot ambiguously pass',()=>{
  const p=payment();
- p.questions.push({id:'shadow-question',title:EXPECTED_FIELD_NAME});
+ p.questions.push({id:'shadow-question',type:'HIDDEN_FIELDS',
+  fields:[{title:EXPECTED_FIELD_NAME}]});
  const r=inspect(intake(),p);safe(r);
  assert.equal(r.reason,'TEST_PAIR_HIDDEN_FIELD_NOT_UNIQUE');
- assert.equal(r.exactTitleMatchCount,2);
+ assert.equal(r.exactTitleMatchCount,0);
+ assert.equal(r.exactFieldTitleMatchCount,2);
 });
 test('duplicate response field or cross-submission response is rejected',()=>{
  const p=payment();
@@ -180,4 +184,72 @@ test('one GET with invalid first source prevents second GET',async()=>{
   calls++;return {statusCode:403,body:'PRIVATE_ERROR'};
  }});
  safe(r);assert.equal(calls,1);
+});
+
+test('legacy title only or name only must not substitute for nested field title',()=>{
+ for(const q of [
+  {id:FIELD_QUESTION_ID,type:'HIDDEN_FIELDS',title:EXPECTED_FIELD_NAME},
+  {id:FIELD_QUESTION_ID,type:'HIDDEN_FIELDS',fields:[{name:EXPECTED_FIELD_NAME}]}
+ ]){
+  const r=inspect(intake(),payment({}, {questions:[q]}));safe(r);
+  assert.equal(r.reason,'TEST_PAIR_HIDDEN_FIELD_NOT_UNIQUE');
+  assert.equal(r.tallySourceReferenceMatched,false);
+ }
+});
+test('wrong type, deleted metadata, foreign form and malformed question ID fail closed',()=>{
+ for(const change of [
+  {type:'INPUT_TEXT'},{isDeleted:true},{isDeleted:'false'},
+  {formId:PRODUCTION_FORM_ID},{id:''},{id:123},
+  {fields:[{title:EXPECTED_FIELD_NAME,isDeleted:true}]},
+  {fields:[{title:EXPECTED_FIELD_NAME,formId:PRODUCTION_FORM_ID}]}
+ ]){
+  const p=payment();Object.assign(p.questions[0],change);
+  const r=inspect(intake(),p);safe(r);
+  assert.equal(r.reason,'TEST_PAIR_HIDDEN_FIELD_SCHEMA_INVALID');
+  assert.equal(r.tallySourceReferenceMatched,false);
+ }
+});
+test('duplicate nested field titles within one hidden parent fail closed',()=>{
+ const p=payment();p.questions[0].fields.push({title:EXPECTED_FIELD_NAME});
+ const r=inspect(intake(),p);safe(r);
+ assert.equal(r.reason,'TEST_PAIR_HIDDEN_FIELD_NOT_UNIQUE');
+ assert.equal(r.exactFieldTitleMatchCount,2);
+});
+test('multi-field parent and duplicate parent ID are not unambiguous',()=>{
+ const p=payment();p.questions[0].fields.push({title:'other-hidden-field'});
+ const q=payment();q.questions.push({id:FIELD_QUESTION_ID,title:'other'});
+ for(const item of [p,q]){
+  const r=inspect(intake(),item);safe(r);
+  assert.equal(r.reason,'TEST_PAIR_HIDDEN_FIELD_AMBIGUOUS_PARENT');
+  assert.equal(r.tallySourceReferenceMatched,false);
+ }
+});
+test('other record with same name or title prevents ambiguous mapping',()=>{
+ for(const other of [
+  {id:'shadow',title:EXPECTED_FIELD_NAME},
+  {id:'shadow',name:EXPECTED_FIELD_NAME},
+  {id:'shadow',fields:[{name:EXPECTED_FIELD_NAME}]}
+ ]){
+  const p=payment();p.questions.push(other);
+  const r=inspect(intake(),p);safe(r);
+  assert.equal(r.reason,'TEST_PAIR_HIDDEN_FIELD_NOT_UNIQUE');
+  assert.equal(r.tallySourceReferenceMatched,false);
+ }
+});
+test('join to parent question ID, never field UUID or other answer',()=>{
+ const p=payment();
+ p.submissions[0].responses[0].questionId=p.questions[0].fields[0].uuid;
+ p.submissions[0].responses[1].answer=PRIVATE_INTAKE;
+ const r=inspect(intake(),p);safe(r);
+ assert.equal(r.reason,'TEST_PAIR_HIDDEN_FIELD_RESPONSE_MISSING');
+ assert.equal(r.tallySourceReferenceMatched,false);
+});
+test('successful nested mapping reports counts but does not unlock approval',()=>{
+ const r=inspect(intake(),payment());safe(r);
+ assert.equal(r.exactTitleMatchCount,0);
+ assert.equal(r.exactFieldTitleMatchCount,1);
+ assert.equal(r.exactFieldResponseCount,1);
+ assert.equal(r.tallySourceReferenceMatched,true);
+ assert.equal(r.erpApproved,false);
+ assert.equal(r.newSpendKrw,0);
 });

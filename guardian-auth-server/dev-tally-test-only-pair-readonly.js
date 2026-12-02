@@ -67,14 +67,40 @@ function inspectTestPair(intake, payment){
  const b=validPage(payment,PAYMENT_FORM_ID);
  if(!b.valid)return safe('TEST_PAIR_PAYMENT_'+b.reason);
  if(b.time<a.time)return safe('TEST_PAIR_PAYMENT_PRECEDES_INTAKE');
- const matches=payment.questions.filter(q=>
-  q&&typeof q==='object'&&!Array.isArray(q)&&
-  q.title===EXPECTED_FIELD_NAME&&typeof q.id==='string'&&
-  q.id.length>0&&(q.formId===undefined||q.formId===PAYMENT_FORM_ID));
- if(matches.length!==1)return safe('TEST_PAIR_HIDDEN_FIELD_NOT_UNIQUE',{
-  exactTitleMatchCount:matches.length
- });
- const r=b.submission.responses.filter(x=>x.questionId===matches[0].id);
+ // Observed TEST ONLY REST schema (2026-12-02):
+ // a HIDDEN_FIELDS question owns fields[].title; responses join to
+ // the parent question.id, NOT the field UUID or an answer search.
+ const isObject=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
+ const qs=payment.questions.filter(isObject);
+ const matches=[];
+ for(const q of qs){
+  if(!Array.isArray(q.fields))continue;
+  for(const f of q.fields)
+   if(isObject(f)&&f.title===EXPECTED_FIELD_NAME)matches.push({q,f});
+ }
+ const exactTitleMatchCount=qs.filter(q=>q.title===EXPECTED_FIELD_NAME).length;
+ const exactFieldTitleMatchCount=matches.length;
+ const counts={exactTitleMatchCount,exactFieldTitleMatchCount};
+ if(matches.length!==1)return safe('TEST_PAIR_HIDDEN_FIELD_NOT_UNIQUE',counts);
+ const {q,f}=matches[0];
+ // Reject a different record claiming the same name, even if not hidden.
+ if(qs.some(other=>other!==q&&
+   (other.title===EXPECTED_FIELD_NAME||other.name===EXPECTED_FIELD_NAME||
+    (Array.isArray(other.fields)&&other.fields.some(x=>
+     isObject(x)&&x.name===EXPECTED_FIELD_NAME)))))
+  return safe('TEST_PAIR_HIDDEN_FIELD_NOT_UNIQUE',counts);
+ if(q.type!=='HIDDEN_FIELDS'||
+   (q.isDeleted!==undefined&&q.isDeleted!==false)||
+   (f.isDeleted!==undefined&&f.isDeleted!==false)||
+   (q.formId!==undefined&&q.formId!==PAYMENT_FORM_ID)||
+   (f.formId!==undefined&&f.formId!==PAYMENT_FORM_ID)||
+   typeof q.id!=='string'||!ID.test(q.id))
+  return safe('TEST_PAIR_HIDDEN_FIELD_SCHEMA_INVALID',counts);
+ // A parent ID is insufficient to distinguish multiple nested fields.
+ if(q.fields.length!==1||
+   qs.filter(other=>other.id===q.id).length!==1)
+  return safe('TEST_PAIR_HIDDEN_FIELD_AMBIGUOUS_PARENT',counts);
+ const r=b.submission.responses.filter(x=>x.questionId===q.id);
  if(r.length!==1)return safe('TEST_PAIR_HIDDEN_FIELD_RESPONSE_MISSING',{
   exactFieldResponseCount:r.length
  });
@@ -84,7 +110,7 @@ function inspectTestPair(intake, payment){
   return safe('TEST_PAIR_REFERENCE_MISMATCH');
  return safe('TEST_PAIR_TALLY_SOURCE_REFERENCE_MATCHED',{
   intakeCompletedCount:1,paymentCompletedCount:1,
-  exactFieldResponseCount:1,
+  ...counts,exactFieldResponseCount:1,
   tallySourceReferenceMatched:true,
   referenceConsistencyOnly:true
  });
